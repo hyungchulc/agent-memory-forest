@@ -14,7 +14,7 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   the first search or build.
 - `forest retract PATH [--lines A-B --expect '…'] --reason '…'` takes back what a page states, at the
   owner's word. With `--lines` it takes the lines out, keeps the page as it stood in the archive and
-  writes a `removed "…"` record line with the owner's words; `--expect` gives words those lines hold,
+  writes a `removed "…"` record line with the owner's words; `--expect` gives the complete text of those statements, including continuations,
   and lines that no longer say them (`retract_lines_changed`) are left alone. Without `--lines` a leaf is
   retracted whole and stays in place with `status: retracted`. What was retracted leaves default
   searches and timelines, a new index made from the pages does not bring it back, and a retracted leaf
