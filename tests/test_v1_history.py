@@ -560,6 +560,42 @@ class RetractTests(HistoryTestCase):
         self.assertEqual(result["result"]["retracted"], 1)
         self.assertIn(f"{first} {second}", page.read_text(encoding="utf-8"))
 
+    def test_ordered_list_continues_after_indented_text(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, continuation, second = "Dry the glaze.", "Keep the lid open.", "Close the kiln."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n1. {first}\n   {continuation}\n2. {second}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, f"1. {first}")
+        single = retract.execute(self.root, SETTINGS, lines=f"{start+2}-{start+2}", expect=second,
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(single["result"]["retracted"], 1)
+        whole = retract.execute(self.root, SETTINGS, lines=f"{start}-{start+2}",
+                                expect=[first, continuation, second], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(whole["result"]["retracted"], 2)
+        self.assertIn(f"{first} {continuation}", whole["records"][SETTINGS][0])
+        self.assertIn(second, whole["records"][SETTINGS][1])
+
+    def test_ordered_list_continues_after_lazy_text_and_a_nested_bullet(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, continuation = "Load the kiln and check", "the shelf posts."
+        second, child, third = "Close the lid.", "Listen for the latch.", "Start the program."
+        steps = f"1. {first}\n{continuation}\n2. {second}\n   - {child}\n3. {third}\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n{steps}", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, f"1. {first}")
+        plan = retract.execute(self.root, SETTINGS, lines=f"{start+2}-{start+2}", expect=[second, child],
+                               reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(plan["result"]["retracted"], 1)
+        result = retract.execute(self.root, SETTINGS, lines=f"{start}-{start+4}",
+                                 expect=[first, continuation, second, child, third], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 3)
+        for text in (f"{first} {continuation}", f"{second} - {child}", third):
+            self.assertIn(f'removed "{text}"', page.read_text(encoding="utf-8"))
+
     def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
         before = snapshot(self.root)
         with self.assertRaises(MemoryForestError) as caught:
