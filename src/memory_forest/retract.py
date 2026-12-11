@@ -1,0 +1,311 @@
+"""``forest retract``: take back what a page says, at the owner's word (contract, section 4).
+
+A retraction is a soft delete. Nothing leaves the forest's history, and nothing of what was taken back
+answers a search that does not ask for history.
+
+- Lines of a page (``lines="A-B"``, numbered as a read or a search shows them) are taken out of the page.
+  The page as it stood goes to the archive first, and the page's ``## Update record`` gets one
+  ``removed "…"`` line for each statement taken out, with the owner's words. A record trim keeps such a
+  line whatever its age, so a later run does not add back what the owner took out.
+- A whole leaf (no ``lines``) stays where it is with ``status: retracted``, and its record says so in the
+  owner's words. Its lines stop counting toward its subject's level.
+
+Either way the move log gets a ``retract`` line, and after the write the search index is brought up to
+the page: a search returns what was retracted only with ``include_history``, marked ``retracted``.
+A raw lane and a daily page keep their bytes and are never retracted from.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from typing import Any, Final, NoReturn
+
+from . import layout, record, search
+from .errors import MemoryForestError, door_refusal
+from .locking import LockToken
+from .model import RECORD_SECTION, Page, RecordLine, UpLink, parse_page, split_line_ending
+from .plan import Plan, run, with_field
+
+OPERATION: Final[str] = "retract"
+ARCHIVE_REASON: Final[str] = "retraction"
+STATUS_KEY: Final[str] = "status"
+INDEX_WAIT_SECONDS: Final[float] = 10.0
+# The lists the tools keep (the derived lists and the registry). A line of one changes by the tool that
+# keeps it, never by a retraction.
+KEPT_SECTIONS: Final[frozenset[str]] = frozenset({"leaves", "pointers", "branches", "trees", "agents", "subjects"})
+_BUILD_COMMAND: Final[str] = "forest index build"
+_LIST_MARK_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])[ \t]+")
+
+
+@dataclass(frozen=True, slots=True)
+class _Line:
+    """One line of a page: its number in the file and its place in the parsed page."""
+
+    number: int
+    raw: str
+    where: str  # "frontmatter", "head", "heading" or "body"
+    section: int | None = None
+    index: int | None = None
+
+    @property
+    def text(self) -> str:
+        return split_line_ending(self.raw)[0]
+
+    @property
+    def blank(self) -> bool:
+        return not self.text.strip()
+
+    @property
+    def indent(self) -> int:
+        return len(self.text) - len(self.text.lstrip(" \t"))
+
+
+def _numbered(page: Page) -> list[_Line]:
+    """Every line of the page in file order, numbered from 1 as ``forest read`` numbers them."""
+    found: list[_Line] = []
+
+    def add(raw: str, where: str, section: int | None = None, index: int | None = None) -> None:
+        found.append(_Line(len(found) + 1, raw, where, section, index))
+
+    if page.frontmatter is not None:
+        for raw in page.frontmatter.render().splitlines(keepends=True):
+            add(raw, "frontmatter")
+    for index, raw in enumerate(page.head):
+        add(raw, "head", None, index)
+    for number, section in enumerate(page.sections):
+        add(section.heading_line, "heading", number)
+        for index, raw in enumerate(section.lines):
+            add(raw, "body", number, index)
+    return found
+
+
+def _owner_reason(plan: Plan, reason: str | None) -> str:
+    """The reason in one line. It gives the owner's words, which make the record line one a trim keeps."""
+    why = " ".join(str(reason or plan.why or "").split())
+    if not why:
+        raise MemoryForestError("reason_missing", "A retraction needs a reason that gives the owner's words.")
+    if not record.carries_owner_words(why, config=plan.config):
+        raise MemoryForestError(
+            "reason_missing",
+            "A retraction is made at the owner's word: the reason names the owner and quotes what the owner said.",
+            details={"owner_names": list(record.owner_word_names(plan.config))},
+        )
+    return why
+
+
+def _target(plan: Plan, path: str) -> str:
+    target = layout.normalize(path)
+    if not layout.classify(target).in_forest:
+        raise MemoryForestError(
+            "path_not_in_forest",
+            "Only a page of the four forest layers is retracted from; a lane keeps its bytes.",
+            details={"path": target},
+        )
+    if not plan.exists(target):
+        raise MemoryForestError("page_missing", "There is no such page in the forest.", details={"path": target})
+    return target
+
+
+def _refuse_lines(message: str, target: str, lines: tuple[int, int]) -> NoReturn:
+    raise MemoryForestError("arguments_invalid", message, details={"lines": f"{lines[0]}-{lines[1]}", "path": target})
+
+
+def _statement(lines: list[_Line]) -> str:
+    """One statement as a record line quotes it: its lines joined, without the list mark."""
+    words = " ".join(" ".join(line.text.split()) for line in lines)
+    mark = _LIST_MARK_RE.match(words)
+    return words[mark.end():] if mark else words
+
+
+def _opens(line: _Line, previous: _Line | None, floor: int) -> bool:
+    """Whether ``line`` opens a statement: a list item at the shallowest indent, or a paragraph's first line."""
+    if previous is None or (line.where, line.section) != (previous.where, previous.section):
+        return True
+    if line.indent > floor:
+        return False
+    if _LIST_MARK_RE.match(line.text):
+        return True
+    return line.number != previous.number + 1
+
+
+def _without(raws: list[str], gone: set[int | None]) -> list[str]:
+    """The lines that stay. Where a run of lines went from between two empty lines, one empty line stays."""
+    kept: list[str] = []
+    after_gap = False
+    for index, raw in enumerate(raws):
+        if index in gone:
+            after_gap = True
+            continue
+        if after_gap and not raw.strip() and kept and not kept[-1].strip():
+            after_gap = False
+            continue
+        after_gap = False
+        kept.append(raw)
+    return kept
+
+
+def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str) -> dict[str, Any]:
+    text = plan.read(target)
+    page = parse_page(text)
+    numbered = _numbered(page)
+    start, end = lines
+    if start > len(numbered):
+        raise MemoryForestError(
+            "read_lines_empty",
+            "Those lines fall outside the page.",
+            details={"lines": f"{start}-{end}", "path": target, "page_lines": len(numbered)},
+        )
+    end = min(end, len(numbered))
+    chosen = numbered[start - 1 : end]
+    if all(line.blank for line in chosen):
+        raise MemoryForestError(
+            "read_lines_empty",
+            "Those lines hold no text.",
+            details={"lines": f"{start}-{end}", "path": target},
+        )
+    for line in chosen:
+        if line.where == "frontmatter":
+            _refuse_lines("Frontmatter is not retracted by its lines; a leaf is retracted whole without --lines.",
+                          target, lines)
+        if line.where == "heading":
+            _refuse_lines("A heading is not retracted; name the lines under it.", target, lines)
+        if line.blank:
+            continue
+        if line.where == "head" and line.text.startswith("# "):
+            _refuse_lines("A page's title is not retracted; name the lines under it.", target, lines)
+        if line.where == "body":
+            section = page.sections[line.section or 0]
+            if section.is_named(RECORD_SECTION):
+                _refuse_lines("An update record is the page's history and is not retracted from.", target, lines)
+            if section.heading.casefold() in KEPT_SECTIONS:
+                _refuse_lines("That list is kept by the tools; a line of it changes with the page it names.",
+                              target, lines)
+            if UpLink.match(line.text) is not None:
+                _refuse_lines("A page's up link is not retracted.", target, lines)
+    # A statement goes whole: the lines indented under the last chosen one go with it.
+    floor = min(line.indent for line in chosen if not line.blank)
+    last = chosen[-1]
+    for following in numbered[end:]:
+        if following.where != last.where or following.section != last.section:
+            break
+        if following.blank or following.indent <= floor:
+            break
+        chosen.append(following)
+    taken = [line for line in chosen if not line.blank]
+    # One record line for each statement taken out.
+    statements: list[list[_Line]] = []
+    previous: _Line | None = None
+    for line in taken:
+        if _opens(line, previous, floor):
+            statements.append([line])
+        else:
+            statements[-1].append(line)
+        previous = line
+    plan.keep_copy(target, reason=ARCHIVE_REASON)
+    gone = {(line.where, line.section, line.index) for line in taken}
+    page.head = _without(page.head, {index for where, _section, index in gone if where == "head"})
+    for number, section in enumerate(page.sections):
+        section.lines = _without(
+            section.lines, {index for where, at, index in gone if where == "body" and at == number}
+        )
+    left = page.render()
+    if left.endswith("\n\n") and not text.endswith("\n\n"):
+        left = left.rstrip("\n") + "\n"
+    plan.update(target, left)
+    for statement in statements:
+        first = statement[0]
+        what = page.sections[first.section].heading if first.where == "body" and first.section is not None else (
+            page.title or "The page"
+        )
+        line = RecordLine.make(plan.today, what, removed=_statement(statement), why=why).render()
+        if record.classify(line, config=plan.config) is not record.Kind.OWNER_WORDS:
+            raise MemoryForestError(
+                "reason_missing",
+                "A retraction is made at the owner's word: the reason names the owner and quotes what the owner said.",
+                details={"owner_names": list(record.owner_word_names(plan.config))},
+            )
+        plan.record(target, line)
+    return {
+        "lines": f"{taken[0].number}-{taken[-1].number}",
+        "path": target,
+        "retracted": len(statements),
+        "whole": False,
+    }
+
+
+def _retract_leaf(plan: Plan, target: str, why: str) -> dict[str, Any]:
+    if layout.page_role(target) is not layout.PageRole.LEAF:
+        raise MemoryForestError(
+            "not_a_leaf",
+            "Only a leaf is retracted whole; name the lines of another page with --lines.",
+            details={"path": target},
+        )
+    text = plan.read(target)
+    status, _pointer = search.page_status(parse_page(text))
+    if status == search.RETRACTED:
+        raise MemoryForestError("arguments_invalid", "The leaf is already retracted.", details={"path": target})
+    if status == search.SUPERSEDED:
+        raise MemoryForestError(
+            "arguments_invalid",
+            "The leaf is superseded: a search already leaves it out, and its successor holds what is current.",
+            details={"path": target},
+        )
+    plan.update(target, with_field(text, STATUS_KEY, search.RETRACTED))
+    line = RecordLine.make(plan.today, f"`{STATUS_KEY}:`", was="", now=search.RETRACTED, why=why).render()
+    if record.classify(line, config=plan.config) is not record.Kind.OWNER_WORDS:
+        raise MemoryForestError(
+            "reason_missing",
+            "A retraction is made at the owner's word: the reason names the owner and quotes what the owner said.",
+            details={"owner_names": list(record.owner_word_names(plan.config))},
+        )
+    plan.record(target, line)
+    return {"path": target, "retracted": 1, "whole": True}
+
+
+def retract(plan: Plan, path: str, *, reason: str | None = None, lines: str | None = None) -> dict[str, Any]:
+    """Plan one retraction: lines of a page, or a leaf whole. Refuses before anything is planned."""
+    target = _target(plan, path)
+    why = _owner_reason(plan, reason)
+    span = search.parse_lines(lines)
+    result = _retract_leaf(plan, target, why) if span is None else _retract_lines(plan, target, span, why)
+    plan.log(OPERATION, target, None, why=why)
+    plan.operations.append(f"{OPERATION} {target}" + ("" if span is None else f" lines {result['lines']}"))
+    plan.settle()
+    return result
+
+
+def execute(
+    root: str | os.PathLike[str],
+    path: str,
+    *,
+    reason: str | None = None,
+    lines: str | None = None,
+    dry_run: bool = False,
+    lock: LockToken | str | None = None,
+    today: str | None = None,
+) -> dict[str, Any]:
+    """Retract, then bring the search index up to the page.
+
+    The page is written first, all of it or nothing. The index follows: ``indexed`` says whether it now
+    holds the page as retracted, and when it does not, ``reason`` names why and ``next`` the command that
+    brings it in. A retraction that is written is never told as refused.
+    """
+    report = run(root, lambda plan: retract(plan, path, reason=reason, lines=lines), dry_run=dry_run, lock=lock,
+                 today=today)
+    if dry_run or not report.get("changed"):
+        return report
+    report["indexed"] = False
+    try:
+        outcome = search.update_files(root, report["changed"], wait_seconds=INDEX_WAIT_SECONDS)
+        report["indexed"] = bool(outcome.get("indexed"))
+        if not report["indexed"]:
+            report["reason"] = str(outcome.get("reason") or "index_busy")
+    except MemoryForestError as exc:
+        report["reason"] = exc.code
+    except OSError as exc:
+        report["reason"] = door_refusal(exc).code
+    if not report["indexed"]:
+        report["next"] = _BUILD_COMMAND
+    return report

@@ -74,7 +74,7 @@ from .config import Config, load_config
 from .credentials import shown as show_text
 from .errors import storage_error, MemoryForestError, door_refusal
 from .locking import atomic_write, hold_lock
-from .model import TimelineLine, parse_page
+from .model import RECORD_SECTION, RecordLine, TimelineLine, parse_page
 from .registry import COLLECTION_OWN_SECTIONS, about_ids, normalize_name
 from .safety import require_real_root
 from .scope import ALL_LANES, Scope, for_reader
@@ -87,7 +87,7 @@ INDEX_RELATIVE = f"{layout.STATE_DIR}/{INDEX_FILENAME}"
 POINTER_FILENAME = derived.POINTER_FILENAME
 _INDEX_NAME = re.compile(r"index(?:-[0-9a-f]{16})?\.sqlite\Z")
 # 4: the metadata names the tables that held rows (``filled``), so an emptied table is damage.
-SCHEMA = "4"
+SCHEMA = "5"
 LOCK_NAME = "index"
 # When the masking changed, a query waits this long for another build before it refuses to answer.
 MASKING_WAIT_SECONDS = 60.0
@@ -1415,7 +1415,7 @@ _SELECTED_COLUMNS = {
     "times": ("unit_id", "start_utc", "end_utc", "zone"),
     "units": (
         "id", "path", "address", "layer", "tree", "agent", "kind", "subjects", "heading", "text",
-        "line_start", "line_end", "page_zone",
+        "line_start", "line_end", "page_zone", "status", "pointer",
     ),
     "vectors": ("unit_id", "vector"),
 }
@@ -1521,7 +1521,9 @@ def _create_schema(connection: sqlite3.Connection, *, trigram: bool) -> None:
             text TEXT NOT NULL,
             line_start INTEGER NOT NULL,
             line_end INTEGER NOT NULL,
-            page_zone TEXT NOT NULL
+            page_zone TEXT NOT NULL,
+            status TEXT NOT NULL,
+            pointer TEXT NOT NULL
         )""",
         "CREATE INDEX units_path ON units(path)",
         "CREATE INDEX units_address ON units(address)",
@@ -1795,12 +1797,12 @@ def _insert_units(
     ids = range(first, first + len(shown_units))
     connection.executemany(
         "INSERT INTO units (id, path, address, layer, tree, agent, kind, subjects, heading, text, "
-        "line_start, line_end, page_zone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "line_start, line_end, page_zone, status, pointer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 unit_id, unit["path"], unit["address"], unit["layer"], unit["tree"], unit["agent"], unit["kind"],
                 json.dumps(unit["subjects"], ensure_ascii=False), unit["heading"], unit["text"],
-                unit["line_start"], unit["line_end"], unit["page_zone"],
+                unit["line_start"], unit["line_end"], unit["page_zone"], unit["status"], unit["pointer"],
             )
             for unit_id, unit in zip(ids, shown_units)
         ],
@@ -2082,6 +2084,9 @@ def _page_units(relative: str, text: str, info: layout.PathInfo, config: Config)
                 continue
             for unit in timeline_by_entry.get(owner, ()):
                 unit["times"].append(interval)
+    status, pointer = page_status(page)
+    for unit in units:
+        unit["status"], unit["pointer"] = status, pointer
     return units
 
 
@@ -2224,6 +2229,8 @@ def _unit(
         "path": relative,
         "subjects": [item for item in subjects if item],
         "page_zone": zone.key if isinstance(zone, ZoneInfo) else _zone_name(datetime.now(zone)),
+        "pointer": "",
+        "status": "",
         "text": text,
         "times": times,
         "tree": tree,
@@ -2498,8 +2505,17 @@ def query(
     config: Config | None = None,
     source: str | None = None,
     clock: Callable[[], float] = time.monotonic,
+    include_history: bool = False,
 ) -> dict[str, Any]:
-    """Registry names first, then words, then vectors when a provider is registered."""
+    """Registry names first, then words, then vectors when a provider is registered.
+
+    What the forest holds now is what a search answers with. A superseded or retracted page, a
+    ``[superseded …]`` line, and what an ``## Update record`` says a statement was or what was taken out
+    are history: they are left out, and a section some of whose lines were left out counts them by status
+    in ``history``. ``include_history`` brings them back, each as a section of its own; every section then
+    says its ``status`` (``active``, ``superseded`` or ``retracted``) and a superseded one its ``pointer``,
+    the page or record where the current statement is.
+    """
     safe = require_real_root(root)
     config = config or load_config(safe)
     words = question.strip()
@@ -2520,12 +2536,14 @@ def query(
         # An error of SQLite is decided by ``_checked_read``; ``index_protocol`` goes to the loop below,
         # which alone decides whether time is left.
         pages: dict[str, dict[str, Any]] = {}
-        _add_alias_hits(connection, pages, words, built, scope)
-        _add_word_hits(connection, pages, words, scope)
-        vector_note = _add_vector_hits(connection, pages, words, config, scope)
+        _add_alias_hits(connection, pages, words, built, scope, include_history)
+        _add_word_hits(connection, pages, words, scope, include_history)
+        vector_note = _add_vector_hits(connection, pages, words, config, scope, include_history)
         found = list(pages.values()) if wanted is None else narrow(safe, pages.values(), wanted)
         ordered = sorted(found, key=lambda item: (item["tier"], -item["score"], item["path"]))[:limit]
         payload = _envelope(scope, ordered, vectors=vector_note, question=words, root=safe)
+        if include_history:
+            payload["include_history"] = True
         if stale:
             payload["stale"] = stale
         if is_read_only(connection):
@@ -2746,12 +2764,126 @@ def _hides(named: str, scope: Scope, built: registry_mod.Registry) -> bool:
     return False
 
 
+# ─────────────────────────────── what is current and what is history ───────────────────────────────
+
+ACTIVE = "active"
+SUPERSEDED = "superseded"
+RETRACTED = "retracted"
+# What a leaf's ``status:`` says of the whole page (contract, section 4).
+PAGE_STATUSES = frozenset({SUPERSEDED, RETRACTED})
+_PAGE_KINDS = frozenset({"head", "section", "entry"})
+_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded \d{4}-\d{2}-\d{2}\] ")
+
+
+def page_status(page: Any) -> tuple[str, str]:
+    """What a page's frontmatter says of the whole page: ``(status, the page that replaced it)``.
+
+    ``("", "")`` for a page that is current. Only a superseded page names a page that replaced it.
+    """
+    status = page.field("status").strip()
+    if status not in PAGE_STATUSES:
+        return "", ""
+    return status, page.field("superseded_by").strip() if status == SUPERSEDED else ""
+
+
+def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """A unit's current text, and each part of it that is history, with its status, pointer and lines.
+
+    A page whose frontmatter says ``status: superseded`` or ``status: retracted`` is history whole. On any
+    other page three kinds of line are history (contract, section 4): a line with the prefix
+    ``[superseded YYYY-MM-DD]`` and the lines indented under it; in ``## Update record`` a change line,
+    whose ``was "…"`` is the statement the page no longer makes; and there a removal or an exclusion line
+    (``removed "…"``, ``not kept: …``), which names what was taken out. A superseded part points to where
+    the current statement or its record is. A lane's turn and a daily block are the raw record: they are
+    never split.
+    """
+    text, first = unit["text"], unit["line_start"]
+    if unit["kind"] not in _PAGE_KINDS:
+        return text, []
+    if unit["status"] in PAGE_STATUSES:
+        whole = {"line_end": unit["line_end"], "line_start": first, "pointer": unit["pointer"],
+                 "status": unit["status"], "text": text}
+        return "", [whole]
+    path = unit["path"]
+    in_record = unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold()
+    kept: list[str] = []
+    parts: list[dict[str, Any]] = []
+    under: int | None = None
+    for offset, line in enumerate(text.split("\n")):
+        indent = len(line) - len(line.lstrip(" \t"))
+        if under is not None and line.strip() and indent > under:
+            parts[-1]["text"] += "\n" + line
+            parts[-1]["line_end"] = first + offset
+            continue
+        under = None
+        status = pointer = ""
+        if _SUPERSEDED_LINE_RE.match(line):
+            status, pointer, under = SUPERSEDED, f"{path}#{layout.slugify(RECORD_SECTION)}", indent
+        elif in_record:
+            record = RecordLine.match(line)
+            if record is not None and record.was is not None and record.now is not None:
+                status, pointer = SUPERSEDED, path
+            elif record is not None and (record.removed is not None or record.not_kept is not None):
+                status = RETRACTED
+        if not status:
+            kept.append(line)
+            continue
+        parts.append({"line_end": first + offset, "line_start": first + offset, "pointer": pointer,
+                      "status": status, "text": line})
+    return "\n".join(kept), parts
+
+
+def _in_time_order(unit: dict[str, Any]) -> dict[str, Any] | None:
+    """A unit as a timeline shows it: one part, as written, without what was retracted.
+
+    A timeline is the course of things, so a superseded line stays, with its mark. What the owner took
+    back is no part of that course: a retracted page gives None, and a removal or exclusion line of a
+    record is left out of the text.
+    """
+    if unit["kind"] in _PAGE_KINDS and unit["status"] == RETRACTED:
+        return None
+    text = unit["text"]
+    _current, old = _history_of(unit)
+    taken = {number for item in old if item["status"] == RETRACTED
+             for number in range(item["line_start"], item["line_end"] + 1)}
+    if taken:
+        first = unit["line_start"]
+        text = "\n".join(line for offset, line in enumerate(text.split("\n")) if first + offset not in taken)
+    return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "", "status": ACTIVE,
+            "text": text}
+
+
+def _parts(unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
+    """What a matched unit can answer with: its current text, then (when ``history`` is asked for) its history.
+
+    The current part keeps the unit's address and lines. When history is left out, it counts what was
+    left out by status, so the caller can see there is more to ask for. A unit left with nothing but its
+    heading has no current part.
+    """
+    current, old = _history_of(unit)
+    found: list[dict[str, Any]] = []
+    body = current.split("\n")[1:] if unit["kind"] in ("section", "entry") else current.split("\n")
+    if not old or any(line.strip() for line in body):
+        part = {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "",
+                "status": ACTIVE, "text": current}
+        if old and not history:
+            part["history"] = {
+                status: sum(1 for item in old if item["status"] == status)
+                for status in (RETRACTED, SUPERSEDED) if any(item["status"] == status for item in old)
+            }
+        found.append(part)
+    if history:
+        found.extend(old)
+    return found
+
+
 def _add_alias_hits(
     connection: sqlite3.Connection,
     pages: dict[str, dict[str, Any]],
     question: str,
     built: registry_mod.Registry,
     scope: Scope,
+    history: bool = False,
 ) -> None:
     folded = normalize_name(question)
     matches: list[tuple[int, str, str, str, str, list[str]]] = []
@@ -2781,12 +2913,13 @@ def _add_alias_hits(
             continue
         seen.add((subject_id, home))
         why = f'{kind}: "{text}" names {subject_id}'
-        _attach(connection, pages, home, scope, why, tier=0, score=length + 1000)
+        _attach(connection, pages, home, scope, why, tier=0, score=length + 1000, history=history)
         for leaf in about:
             if (subject_id, leaf) in seen:
                 continue
             seen.add((subject_id, leaf))
-            _attach(connection, pages, leaf, scope, f"about: names {subject_id}", tier=0, score=length)
+            _attach(connection, pages, leaf, scope, f"about: names {subject_id}", tier=0, score=length,
+                    history=history)
 
 
 def _attach(
@@ -2798,6 +2931,7 @@ def _attach(
     *,
     tier: int,
     score: int,
+    history: bool = False,
 ) -> None:
     path, _, address = spec.partition("#")
     path = layout.normalize(path)
@@ -2813,7 +2947,9 @@ def _attach(
         heads = [row for row in rows if row["kind"] == "head"]
         rows = heads[:1] or rows[:1]
     for row in rows:
-        _add_row(pages, _row_dict(row), why, tier=tier, score=score, scope=scope)
+        unit = _row_dict(row)
+        for part in _parts(unit, history):
+            _add_row(pages, unit, part, why, tier=tier, score=score, scope=scope, history=history)
 
 
 def _add_word_hits(
@@ -2821,6 +2957,7 @@ def _add_word_hits(
     pages: dict[str, dict[str, Any]],
     question: str,
     scope: Scope,
+    history: bool = False,
 ) -> None:
     tokens = _tokens(question)
     if not tokens:
@@ -2857,10 +2994,14 @@ def _add_word_hits(
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        matched = [token for token in tokens if _token_in(token, unit["heading"] + "\n" + unit["text"])]
-        if not matched:
-            continue
-        _add_row(pages, unit, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope)
+        for part in _parts(unit, history):
+            # The heading names the section's current text; a part of its history answers for its own words.
+            where = part["text"] if part["status"] != ACTIVE else unit["heading"] + "\n" + part["text"]
+            matched = [token for token in tokens if _token_in(token, where)]
+            if not matched:
+                continue
+            _add_row(pages, unit, part, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope,
+                     history=history)
 
 
 def _units_by_id(connection: sqlite3.Connection, ids: Iterable[int]) -> list[sqlite3.Row]:
@@ -2884,6 +3025,7 @@ def _add_vector_hits(
     question: str,
     config: Config,
     scope: Scope,
+    history: bool = False,
 ) -> str:
     if config.embeddings.provider == "none":
         return "off"
@@ -2922,19 +3064,25 @@ def _add_vector_hits(
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        _add_row(pages, unit, f"vector: {score:.2f}", tier=2, score=int(score * 100), scope=scope)
+        for part in _parts(unit, history):
+            _add_row(pages, unit, part, f"vector: {score:.2f}", tier=2, score=int(score * 100), scope=scope,
+                     history=history)
     return "used"
 
 
 def _add_row(
     pages: dict[str, dict[str, Any]],
     unit: dict[str, Any],
+    part: dict[str, Any],
     why: str,
     *,
     tier: int,
     score: int,
     scope: Scope,
+    history: bool = False,
 ) -> None:
+    """One part of a matched unit (``_parts``) as a section of its page. A part of a unit's history is a
+    section of its own: it has the unit's address and its own lines."""
     tree = unit["tree"] or (unit["agent"] if unit["agent"] in scope.trees else "")
     page = pages.get(unit["path"])
     if page is None:
@@ -2944,19 +3092,27 @@ def _add_row(
     page["score"] = max(page["score"], score)
     if tree and not page["tree"]:
         page["tree"] = tree
-    section = next((item for item in page["sections"] if item["address"] == unit["address"]), None)
+    key = (unit["address"], part["status"], part["line_start"])
+    section = next((item for item in page["sections"] if item["key"] == key), None)
     if section is None:
         section = {
             "address": unit["address"],
             "agent": unit["agent"],
             "heading": unit["heading"],
+            "key": key,
             "kind": unit["kind"],
-            "line_end": unit["line_end"],
-            "line_start": unit["line_start"],
-            "text": unit["text"],
+            "line_end": part["line_end"],
+            "line_start": part["line_start"],
+            "text": part["text"],
             "tree": tree,
             "why": [],
         }
+        if history:
+            section["status"] = part["status"]
+            if part["pointer"]:
+                section["pointer"] = part["pointer"]
+        elif part.get("history"):
+            section["history"] = part["history"]
         page["sections"].append(section)
     if why not in section["why"]:
         section["why"].append(why)
@@ -2987,6 +3143,7 @@ def _envelope(
                         "lines": [section["line_start"], section["line_end"]],
                         "text": section["text"],
                         "why": list(section["why"]),
+                        **{name: section[name] for name in ("history", "pointer", "status") if name in section},
                     }
                     for section in page["sections"]
                 ],
@@ -3042,6 +3199,8 @@ def _row_dict(row: sqlite3.Row) -> dict[str, Any]:
         "line_end": row["line_end"],
         "line_start": row["line_start"],
         "path": row["path"],
+        "pointer": row["pointer"],
+        "status": row["status"],
         "subjects": json.loads(row["subjects"]),
         "text": row["text"],
         "tree": row["tree"],
