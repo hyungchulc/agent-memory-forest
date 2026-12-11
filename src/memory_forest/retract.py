@@ -164,14 +164,20 @@ def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iter
     The plan is made under the writer lock, so the text checked here is the text the retraction takes.
     """
     said = " ".join(" ".join(str(shown(text, config=plan.config)).split()) for text in held)
-    missing = [words for words in expected if words not in said]
+    if span is not None:
+        # Line numbers are only a locator. Fragments may survive a changed statement or
+        # accidental wider selection; require the complete selected statement text.
+        selected = " ".join(_LIST_MARK_RE.sub("", words, count=1) for words in expected)
+        missing = list(expected) if selected != said else []
+    else:
+        missing = [words for words in expected if words not in said]
     if not missing:
         return
     details: dict[str, Any] = {"expected": missing, "path": target}
     if span is not None:
         details["lines"] = span
-        message = ("Those lines do not say what was expected, so nothing was retracted. Read the page again and "
-                   "name the lines as they stand.")
+        message = ("Those lines do not exactly match what was expected, so nothing was retracted. "
+                   "Read the page again and give the complete text of the lines, including continuations.")
     else:
         message = "The leaf does not say what was expected, so nothing was retracted. Read the page again."
     raise MemoryForestError("retract_lines_changed", message, details=details)
@@ -232,7 +238,6 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
             break
         chosen.append(following)
     taken = [line for line in chosen if not line.blank]
-    _check_expected(plan, target, expected, (line.text for line in taken), f"{taken[0].number}-{taken[-1].number}")
     # One record line for each statement taken out.
     statements: list[list[_Line]] = []
     previous: _Line | None = None
@@ -242,6 +247,8 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
         else:
             statements[-1].append(line)
         previous = line
+    _check_expected(plan, target, expected, (_statement(statement) for statement in statements),
+                    f"{taken[0].number}-{taken[-1].number}")
     plan.keep_copy(target, reason=ARCHIVE_REASON)
     gone = {(line.where, line.section, line.index) for line in taken}
     page.head = _without(page.head, {index for where, _section, index in gone if where == "head"})
@@ -315,8 +322,9 @@ def retract(
 ) -> dict[str, Any]:
     """Plan one retraction: lines of a page, or a leaf whole. Refuses before anything is planned.
 
-    ``expect`` is what the caller read there: each text must stand in what is retracted, as a read shows
-    it (spaces and line breaks aside). Lines are never retracted without it; a whole leaf may be.
+    ``expect`` is what the caller read there: for lines it must match the complete selected text,
+    in order (spaces, line breaks and opening list marks aside). For a whole leaf it is an optional
+    set of text fragments.
     """
     target = _target(plan, path)
     why = _owner_reason(plan, reason)
