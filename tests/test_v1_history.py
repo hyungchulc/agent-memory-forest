@@ -194,6 +194,44 @@ class RetractTests(HistoryTestCase):
         super().setUp()
         search.build(self.root)
 
+    def test_indented_paragraph_after_blank_goes_with_its_list_item(self) -> None:
+        page = self.root / SETTINGS
+        continuation = "The offset belongs only to test tiles."
+        sibling = "Use the regular timer for production loads."
+        original = page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"- {BISQUE}\n\n  {continuation}\n- {sibling}\n", 1)
+        page.write_text(original, encoding="utf-8")
+        search.build(self.root)
+        bisque = self.line_of(SETTINGS, "- Bisque loads")
+        hits = search.query(self.root, continuation)
+        self.assertIn(continuation, _texts(hits))
+        before = snapshot(self.root)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE,
+                            reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(search.query(self.root, continuation), hits)
+        self.assertEqual(archive.listing(self.root, SETTINGS), [])
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}",
+                                 expect=[BISQUE, continuation], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["lines"], f"{bisque}-{bisque + 2}")
+        self.assertEqual(result["result"]["retracted"], 1)
+        self.assertIn(f"- {sibling}", page.read_text(encoding="utf-8"))
+        self.assertNotIn(continuation, _texts(search.query(self.root, continuation)))
+
+    def test_indentation_short_of_ordered_item_does_not_cross_blank(self) -> None:
+        page = self.root / SETTINGS
+        separate = "Production follows the regular checklist."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"\n12. {BISQUE}\n\n  {separate}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        bisque = self.line_of(SETTINGS, "12. Bisque loads")
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}",
+                                 expect=BISQUE, reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["lines"], f"{bisque}-{bisque}")
+        self.assertIn(separate, parse_page(page.read_text(encoding="utf-8")).content_text())
+
     def test_retracted_lines_leave_the_page_and_every_default_search(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
         self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
