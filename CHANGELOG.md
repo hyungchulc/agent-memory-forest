@@ -4,6 +4,8 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+## 1.0.0b2 - 2026-12-11
+
 - A search answers with what the forest states now. A superseded leaf, a `[superseded …]` Timeline line
   and the old value or removed statement an `## Update record` line quotes are history and no longer come
   back from `forest search` or `memory_search` unless the call asks for them: `--include-history` on the
@@ -23,7 +25,7 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   reason must carry the owner's words. Nothing is deleted: there is no purge, and a raw lane keeps its
   bytes.
 - The front page's install steps use the package on PyPI. This release is a beta, so they pin
-  `1.0.0b1` or pass `--pre`; a clone remains a way to install from source.
+  `1.0.0b2` or pass `--pre`; a clone remains a way to install from source.
 - A `Publish` workflow, run by hand, builds the distributions from a version tag and uploads them to PyPI
   through a trusted publisher, so nothing secret is stored anywhere; with its `upload` switch off it only
   builds and checks. `scripts/pypi_readme.py` writes the front page for the index: a relative link becomes
