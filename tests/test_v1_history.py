@@ -197,9 +197,10 @@ class RetractTests(HistoryTestCase):
     def test_indented_paragraph_after_blank_goes_with_its_list_item(self) -> None:
         page = self.root / SETTINGS
         continuation = "The offset belongs only to test tiles."
+        first = "Leave the air valve open."
         sibling = "Use the regular timer for production loads."
         original = page.read_text(encoding="utf-8").replace(
-            f"- {BISQUE}\n", f"- {BISQUE}\n\n  {continuation}\n- {sibling}\n", 1)
+            f"- {BISQUE}\n", f"- {first}\n- {BISQUE}\n\n  {continuation}\n- {sibling}\n", 1)
         page.write_text(original, encoding="utf-8")
         search.build(self.root)
         bisque = self.line_of(SETTINGS, "- Bisque loads")
@@ -217,8 +218,20 @@ class RetractTests(HistoryTestCase):
                                  expect=[BISQUE, continuation], reason=OWNER_SAID, today=TODAY)
         self.assertEqual(result["result"]["lines"], f"{bisque}-{bisque + 2}")
         self.assertEqual(result["result"]["retracted"], 1)
-        self.assertIn(f"- {sibling}", page.read_text(encoding="utf-8"))
+        self.assertIn(f"- {first}\n- {sibling}\n", page.read_text(encoding="utf-8"))
         self.assertNotIn(continuation, _texts(search.query(self.root, continuation)))
+
+    def test_blank_between_different_removed_statements_remains_a_separator(self) -> None:
+        page = self.root / SETTINGS
+        block = "First stays.\nSecond goes.\n\nThird goes.\nFourth stays.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(f"- {BISQUE}\n", f"- {BISQUE}\n\n{block}", 1),
+                        encoding="utf-8")
+        search.build(self.root)
+        second = self.line_of(SETTINGS, "Second goes.")
+        result = retract.execute(self.root, SETTINGS, lines=f"{second}-{second + 2}",
+                                 expect=["Second goes.", "Third goes."], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 2)
+        self.assertIn("First stays.\n\nFourth stays.", page.read_text(encoding="utf-8"))
 
     def test_indentation_short_of_ordered_item_does_not_cross_blank(self) -> None:
         page = self.root / SETTINGS

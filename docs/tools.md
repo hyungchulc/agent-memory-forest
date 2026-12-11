@@ -349,7 +349,9 @@ forest archive list --path "04 stm/bakery/ovens/deck-oven.md"
 4, Retraction). It is the owner's command: no tool of `forest mcp` retracts.
 
 - With `--lines A-B`, numbered as `forest read` shows them, it takes those lines out of a page of the four
-  forest layers. A line indented under a named line goes with it. The page as it stood goes to the archive
+  forest layers. A line indented under a named line goes with it. A list item's own paragraph after a
+  blank also goes with the item if it is indented to the item's text; include it in `--expect`.
+  The page as it stood goes to the archive
   first (reason `retraction`), and the page's `## Update record` gets one `removed "…"` line for each
   statement taken out, with the reason.
 - `--expect 'TEXT'` is required with `--lines`. Give the complete selected text as `forest read` shows it,
