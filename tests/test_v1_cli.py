@@ -137,7 +137,7 @@ class ForestCommandTests(ForestTestCase):
 
         from memory_forest import __version__
 
-        self.assertEqual(__version__, "1.0.0b1")
+        self.assertEqual(__version__, "1.0.0b2")
         project = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["dynamic"], ["version"])
         self.assertEqual(project["tool"]["setuptools"]["dynamic"]["version"]["attr"], "memory_forest.__version__")
