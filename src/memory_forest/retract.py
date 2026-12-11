@@ -123,21 +123,41 @@ def _without_opening_mark(words: str) -> str:
     return words[mark.end():] if mark else words
 
 
-def _statement(lines: list[_Line]) -> str:
-    """One statement as a record line quotes it: its lines joined, without the list mark."""
+def _list_openings(lines: list[_Line]) -> set[int]:
+    """Recognize ordered markers conservatively; a year in a wrapped sentence is text."""
+    openings: set[int] = set()
+    previous: _Line | None = None
+    for line in lines:
+        marker = _LIST_MARK_RE.match(line.text)
+        adjacent = (previous is not None and not previous.blank
+                    and (line.where, line.section) == (previous.where, previous.section))
+        if marker:
+            token = marker.group().strip()
+            starts_list = token in ("1.", "1)") or token in ("-", "*", "+")
+            prior_marker = _LIST_MARK_RE.match(previous.text) if previous is not None else None
+            prior_token = prior_marker.group().strip() if prior_marker else ""
+            follows_ordered = (previous is not None and adjacent and previous.number in openings
+                               and previous.indent == line.indent and prior_token[:1].isdigit()
+                               and prior_token[-1:] == token[-1:])
+            if starts_list or not adjacent or follows_ordered:
+                openings.add(line.number)
+        previous = line
+    return openings
+
+
+def _statement(lines: list[_Line], openings: set[int]) -> str:
+    """One statement as a record line quotes it, without its actual opening marker."""
     words = " ".join(" ".join(line.text.split()) for line in lines)
-    return _without_opening_mark(words)
+    return _without_opening_mark(words) if lines[0].number in openings else words
 
 
-def _opens(line: _Line, previous: _Line | None, floor: int) -> bool:
-    """Whether ``line`` opens a statement: a list item at the shallowest indent, or a paragraph's first line."""
+def _opens(line: _Line, previous: _Line | None, floor: int, openings: set[int]) -> bool:
+    """Whether this is a new statement at the selected range's shallowest indent."""
     if previous is None or (line.where, line.section) != (previous.where, previous.section):
         return True
     if line.indent > floor:
         return False
-    if _LIST_MARK_RE.match(line.text):
-        return True
-    return line.number != previous.number + 1
+    return line.number in openings or line.number != previous.number + 1
 
 
 def _without(raws: list[str], gone: set[int | None]) -> list[str]:
@@ -164,7 +184,10 @@ def _expected(expect: Iterable[str] | None, *, by_line: bool = False) -> list[st
     return [words for words in (" ".join(part.split()) for part in parts) if words]
 
 
-def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iterable[str], span: str | None) -> None:
+def _check_expected(
+    plan: Plan, target: str, expected: Sequence[str], held: Iterable[str], span: str | None,
+    *, opening_marks: Sequence[bool] = (),
+) -> None:
     """Refuse unless what is about to be retracted says each expected text, as a read shows it.
 
     The plan is made under the writer lock, so the text checked here is the text the retraction takes.
@@ -172,13 +195,17 @@ def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iter
     visible = [" ".join(str(shown(text, config=plan.config)).split()) for text in held]
     said = " ".join(visible)
     if span is not None:
-        # Match the complete selected text. Accept literal copied lines first, or the same
-        # words without opening list markers. In a flattened argument, interior punctuation
-        # is never treated as a Markdown marker.
+        # Only actual source markers may be omitted. Never strip a number, dash or
+        # other characters from the caller's version: a changed marker must not pass.
         literal = " ".join(expected)
-        unmarked = " ".join(_without_opening_mark(part) for part in expected)
-        unmarked_lines = " ".join(_without_opening_mark(line) for line in visible)
-        matches = literal == said or unmarked in (unmarked_lines, _without_opening_mark(said))
+        unmarked = [_without_opening_mark(line) if marked else line
+                    for line, marked in zip(visible, opening_marks, strict=True)]
+        first_unmarked = " ".join([unmarked[0], *visible[1:]])
+        copied_by_line = len(expected) == len(visible) and all(
+            part in (source, without_mark)
+            for part, source, without_mark in zip(expected, visible, unmarked, strict=True)
+        )
+        matches = copied_by_line or literal in (said, " ".join(unmarked), first_unmarked)
         missing = [] if matches else list(expected)
     else:
         missing = [words for words in expected if words not in said]
@@ -205,6 +232,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
     text = plan.read(target)
     page = parse_page(text)
     numbered = _numbered(page)
+    openings = _list_openings(numbered)
     start, end = lines
     if start > len(numbered):
         raise MemoryForestError(
@@ -253,13 +281,14 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
     statements: list[list[_Line]] = []
     previous: _Line | None = None
     for line in taken:
-        if _opens(line, previous, floor):
+        if _opens(line, previous, floor, openings):
             statements.append([line])
         else:
             statements[-1].append(line)
         previous = line
     _check_expected(plan, target, expected, (line.text for line in taken),
-                    f"{taken[0].number}-{taken[-1].number}")
+                    f"{taken[0].number}-{taken[-1].number}",
+                    opening_marks=[line.number in openings for line in taken])
     plan.keep_copy(target, reason=ARCHIVE_REASON)
     gone = {(line.where, line.section, line.index) for line in taken}
     page.head = _without(page.head, {index for where, _section, index in gone if where == "head"})
@@ -276,7 +305,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
         what = page.sections[first.section].heading if first.where == "body" and first.section is not None else (
             page.title or "The page"
         )
-        line = RecordLine.make(plan.today, what, removed=_statement(statement), why=why).render()
+        line = RecordLine.make(plan.today, what, removed=_statement(statement, openings), why=why).render()
         if record.classify(line, config=plan.config) is not record.Kind.OWNER_WORDS:
             raise MemoryForestError(
                 "reason_missing",
@@ -334,7 +363,7 @@ def retract(
     """Plan one retraction: lines of a page, or a leaf whole. Refuses before anything is planned.
 
     ``expect`` is what the caller read there: for lines it must match the complete selected text,
-    in order (spaces, line breaks and opening list marks aside). For a whole leaf it is an optional
+    in order (ignoring whitespace; actual opening list marks may be omitted). For a whole leaf it is an optional
     set of text fragments.
     """
     target = _target(plan, path)
