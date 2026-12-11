@@ -2,7 +2,8 @@
 
 The commands that keep a forest in order: `forest move …`, `forest levels …` and `forest collections …`
 change where things live; `forest check`, `forest lint`, `forest record …`, `forest numbers …` and
-`forest credentials …` check the pages and keep their records, numbers and sign-in values.
+`forest credentials …` check the pages and keep their records, numbers and sign-in values;
+`forest retract` takes back what a page states, at the owner's word.
 `forest intake` is the writer of a raw lane. `forest guide`, `forest setup` and `forest doctor`, at the
 end of the page, are how an agent connects itself. Each example before those three runs on an invented
 forest of a bakery owner, Ilse Varrow, with a `bakery` tree, a `people` tree and an agent tree `front-desk`. The rules the
@@ -342,6 +343,70 @@ forest archive list --path "04 stm/bakery/ovens/deck-oven.md"
 # 2051-03-02T07:40:12Z  record-history  04 stm/bakery/ovens/deck-oven.md  5 lines 2051-01-01 to 2051-01-05  .forest/archive/record-history/04 stm/bakery/ovens/deck-oven.md
 ```
 
+## `forest retract`
+
+`forest retract PATH --reason '…'` takes back what a page states, at the owner's word (contract, section
+4, Retraction). It is the owner's command: no tool of `forest mcp` retracts.
+
+- With `--lines A-B`, numbered as `forest read` shows them, it takes those lines out of a page of the four
+  forest layers. A line indented under a named line goes with it. The page as it stood goes to the archive
+  first (reason `retraction`), and the page's `## Update record` gets one `removed "…"` line for each
+  statement taken out, with the reason.
+- `--expect 'TEXT'` goes with `--lines` and is needed there: words those lines hold, as `forest read`
+  shows them (spaces and line breaks aside). It may be given more than once, and each text must stand in
+  the lines taken. A page that another writer changed since it was read has other lines at those numbers;
+  the lines are checked under the writer lock, and when they do not say the words the answer is
+  `retract_lines_changed` and nothing is retracted. Read the page again and name the lines as they stand.
+- Without `--lines` it retracts a leaf whole: the leaf stays where it is with `status: retracted` in its
+  frontmatter and a record line of that change. Nothing of it is deleted.
+
+`--reason` is required and gives the owner's words: the owner's name and, in quotation marks, what the
+owner said. A reason without them is `reason_missing`, with the names the forest's settings know the owner
+by. The run is one checked plan under the writer lock, with a line in the move log (operation `retract`;
+the page has not moved, so `forest move resolve` still answers `current`). `--dry-run` prints the plan as
+JSON and writes nothing.
+
+```sh
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
+  --reason 'Ilse said "that was the old oven, never this one"' --dry-run     # the plan, nothing written
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
+  --reason 'Ilse said "that was the old oven, never this one"'
+# retracted lines 12-12 of 04 stm/bakery/ovens/deck-oven.md
+#   copy kept: 04 stm/bakery/ovens/deck-oven.md
+#   record: 04 stm/bakery/ovens/deck-oven.md: - 2051-03-02 — Deck oven: removed "…". Why: Ilse said "that was the old oven, never this one".
+#   index: updated
+forest retract "04 stm/bakery/deck-oven/repairs.md" --reason 'Ilse said "forget the repair notes"'
+# retracted the whole leaf of 04 stm/bakery/deck-oven/repairs.md
+#   record: 04 stm/bakery/deck-oven/repairs.md: - 2051-03-02 — `status:`: was "", now "retracted". Why: Ilse said "forget the repair notes".
+#   index: updated
+```
+
+No search answers from the page as it stood. A search does not look at a tree's pages, only at the index,
+so the command holds the index lock around the write: the index forgets the page, the page is written,
+and the page is indexed again. From the write on, a search finds the page as it now stands or does not
+find it. When the index lock is held elsewhere for longer than the command waits (10 seconds), or the
+index cannot forget the page, the answer is that refusal (`index_busy` with `next: retry` for a held
+lock) and nothing is written. When the page is written and the indexing after it fails, the retraction
+stands and is not told as refused: the answer says `index: holds nothing of the page`, with the command
+to run (`indexed: false`, `reason` and `next` in the JSON answer). Until that command has run, a search
+does not find the page at all, and `forest index status` lists it. A new index made from the pages leaves
+the retracted out the same way: the status and the record line are on the page, not in the index.
+
+What it refuses: a path outside the four forest layers (`path_not_in_forest`: a lane and a daily page keep
+their bytes); a page that is not there (`page_missing`); lines written other than `A-B` (`read_lines`),
+or outside the page or holding no text (`read_lines_empty`); `--lines` without `--expect`
+(`arguments_invalid`); lines that do not say what `--expect` gives (`retract_lines_changed`); a
+frontmatter line, a heading, the page's
+title, its `up:` link, a line of a list the tools keep (`## Leaves`, `## Pointers`, `## Branches`,
+`## Trees`, `## Agents`, `## Subjects`) and a line of an `## Update record` (`arguments_invalid`); a page
+that is not a leaf, without `--lines` (`not_a_leaf`); a leaf already retracted or superseded
+(`arguments_invalid`).
+
+A retraction takes out what the named page states. A board's line or a tree page's summary that repeats
+it is that page's own statement: retract it by its own lines. A `removed` line quotes what it took out,
+and the archive keeps the page as it stood. What must not be restated anywhere follows "Do not record"
+(contract, section 4) instead.
+
 ## `forest numbers`
 
 What a tool shows is starred the same way: every `forest` command prints a person's number, an account, a
@@ -632,7 +697,8 @@ forest index status
 A search brings changed lane files and daily pages into the index first. When a build already holds the
 lock, or the folder cannot be written, the JSON answer includes `stale` and the count of those files,
 and the search reads the index that is already published. A changed page of a tree is not counted in
-`stale`: `index status` lists the page, and a build brings it in.
+`stale`: `index status` lists the page, and a build brings it in. `forest retract` does not leave its
+page to the next build: the index forgets the page before it is written.
 
 What a query costs, after a build with nothing changed and no live SQLite sidecars: a search or a timeline read lists each folder of
 the daily pages and of the lanes once and adds nothing per daily page or turn, but it compiles the
@@ -647,7 +713,21 @@ these counts and `scripts/query_cost.py` prints them, with times.
 `forest search` tries registry names and aliases first. A subject named in the question brings its home
 and every leaf that names it in `about:`. Word matches come after that. A vector match is added only
 when `[embeddings] provider` is not `none` and a provider of that name has been registered in the
-process. This package registers none and never opens a network connection.
+process. This package registers none and never opens a network connection. A vector is made from what a
+section states now, so what it used to state neither raises nor lowers its rank; a section's history is
+ranked by a vector of its own, and only for a search that asks for history.
+
+A search answers with what the forest states now. A leaf with `status: superseded` or `status: retracted`,
+a `[superseded YYYY-MM-DD]` Timeline line with the lines under it, and a line of an `## Update record`
+that quotes what a statement was or what was taken out are history (contract, section 4, Changes): they
+are left out, and a section that lost lines this way says how many (`history` in the JSON answer, one
+line in the printed one). `--include-history` returns them too. Every part of the answer then carries a
+`status` (`active`, `superseded` or `retracted`), and a superseded part a `pointer` to where the current
+statement stands: the successor of a leaf, the page's record for a Timeline line, the page for a record
+line. A section with a current part and a history part is returned as two parts, each with its own
+lines. A raw-lane turn and a daily page are never history. `forest read` and the timelines do not take the
+flag: a read prints a page as written, and a timeline keeps what was superseded, marked, and leaves out
+what was retracted.
 
 Results are one per page. Each matching section is printed as written, with why it matched and the lines
 to read. `--as` is the reader. Omit it and the reader is not an agent: shared trees only, and no raw
@@ -672,6 +752,12 @@ forest search "the old oven" --as till-bot
 # trees: bakery
 forest read "04 stm/bakery/ovens/deck-oven.md#head" --as till-bot --lines 1-12
 forest search "the old oven" --as-group bakery-bots --agent till-bot
+forest search "baking temperature" --as till-bot --include-history
+# 04 stm/bakery/ovens/deck-oven.md
+#   04 stm/bakery/ovens/deck-oven.md#head lines 9-12 [active]
+#   ...
+#   04 stm/bakery/ovens/deck-oven.md#update-record lines 24-24 [superseded, now in 04 stm/bakery/ovens/deck-oven.md]
+#   ...
 ```
 
 The answer ends with the trees that produced a result.
@@ -783,7 +869,8 @@ server for several agents on one connection. Exactly one of `--as` and `--as-gro
 group connection every tool requires `agent`, the caller's own name. The agent is its name (design,
 section 6). With neither `--as` nor `--as-group`, the refusal names both. Stdio and `--http` use the
 same token rule. Search, read and timeline also take `source`, one source of the turns
-(`group:<id>`, `door:<name>`, `adapter:<name>`). `memory_log` takes `turn_id`, the caller's own id for a
+(`group:<id>`, `door:<name>`, `adapter:<name>`). `memory_search` takes `include_history`, true or false
+(false when left out), the same as `--include-history` of the command. `memory_log` takes `turn_id`, the caller's own id for a
 turn it may send twice.
 
 A command door is the same scope and the same folded answers as the tools, for an agent its owner lets run

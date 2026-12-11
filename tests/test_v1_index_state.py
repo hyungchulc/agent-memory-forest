@@ -118,6 +118,7 @@ def _stored_hashes(path: Path) -> dict[str, str]:
 
 # A table that a build of the fixture leaves empty: emptying it changes nothing, and the index is sound.
 EMPTY_AT_BUILD = {
+    "history_vectors": "no embedding provider is registered, so a build stores no vector and a query reads none",
     "vectors": "no embedding provider is registered, so a build stores no vector and a query reads none",
 }
 # What SQLite itself will not drop.

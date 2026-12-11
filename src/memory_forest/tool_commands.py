@@ -14,6 +14,7 @@ from . import collections as forest_collections
 from . import levels as forest_levels
 from . import move as forest_move
 from . import repeats as forest_repeats
+from . import retract as forest_retract
 from .cli import ForestCommand, _print_json, _print_lines, arg, forest_root
 
 _DRY = arg("--dry-run", action="store_true", help="print the plan as JSON and write nothing")
@@ -55,6 +56,27 @@ def cmd_move_plan(arguments: argparse.Namespace) -> int:
     result = forest_move.execute(forest_root(arguments), "plan", dry_run=arguments.dry_run, lock=arguments.lock_token,
                                  why=arguments.why, operations=steps)
     return _report(arguments, result)
+
+
+def cmd_retract(arguments: argparse.Namespace) -> int:
+    result = forest_retract.execute(forest_root(arguments), arguments.path, reason=arguments.reason,
+                                    lines=arguments.lines, expect=arguments.expect, dry_run=arguments.dry_run,
+                                    lock=arguments.lock_token)
+    if arguments.json or arguments.dry_run:
+        _print_json({"ok": True, **result})
+        return 0
+    done = result.get("result") or {}
+    what = "the whole leaf" if done.get("whole") else f"lines {done.get('lines')}"
+    lines = [f"retracted {what} of {done.get('path')}"]
+    lines += [f"  copy kept: {path}" for path in result.get("copies_kept") or ()]
+    for path, records in (result.get("records") or {}).items():
+        lines += [f"  record: {path}: {line}" for line in records]
+    if result.get("indexed"):
+        lines.append("  index: updated")
+    else:
+        lines.append(f"  index: holds nothing of the page ({result.get('reason')}); run `{result.get('next')}`")
+    _print_lines(lines)
+    return 0
 
 
 def cmd_levels_check(arguments: argparse.Namespace) -> int:
@@ -209,6 +231,21 @@ TOOL_COMMANDS: list[ForestCommand] = [
                   (arg("subject"), arg("leaves", nargs="+"), *_WRITING)),
     ForestCommand(("move", "plan"), cmd_move_plan, "Run many operations from one JSON plan, all or nothing.",
                   (arg("file"), *_WRITING)),
+    ForestCommand(("retract",), cmd_retract,
+                  "Take back what a page says, at the owner's word: lines of a page, or a leaf whole.",
+                  (arg("path"),
+                   arg("--reason", required=True, help="the owner's name and, in quotation marks, what the owner said"),
+                   arg("--lines", default=None, metavar="A-B",
+                       help="the lines to take out, numbered as `forest read` shows them; without it a leaf is "
+                            "retracted whole"),
+                   arg("--expect", action="append", default=[], metavar="TEXT",
+                       help="words those lines hold, as `forest read` shows them; needed with --lines and may "
+                            "be given more than once. When the lines do not say them, nothing is retracted"),
+                   _DRY, _LOCK),
+                  epilog="The page stays in the forest's history: lines taken out are kept in an archive copy and "
+                         "quoted in the page's update record; a leaf retracted whole stays with `status: retracted`. "
+                         "A search returns what was retracted only with --include-history. The search index "
+                         "forgets the page before it is written, so no search answers from the page as it stood."),
     ForestCommand(("levels", "check"), cmd_levels_check, "List every level change that is due; exit 1 when one is.",
                   (arg("--subjects", nargs="+", default=None),)),
     ForestCommand(("levels", "apply"), cmd_levels_apply, "Carry out every level change that is due.",

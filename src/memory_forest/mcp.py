@@ -138,11 +138,14 @@ _TOOLS: tuple[dict[str, Any], ...] = (
         "description": (
             "Use when the owner names a person, place or thing, when a question reaches into the past, "
             "or before asking the owner something the forest may already hold. "
-            "Registry names and aliases match before words."
+            "Registry names and aliases match before words. The answer is what the forest holds now: "
+            "what is superseded or retracted is left out. Set include_history only to audit or to look up "
+            "what used to be said; each section then says its status (active, superseded or retracted)."
         ),
         "inputSchema": {
             "additionalProperties": False,
             "properties": {
+                "include_history": {"type": "boolean"},
                 "limit": {"type": "integer"},
                 "source": {"type": "string"},
                 "words": {"type": "string"},
@@ -668,6 +671,8 @@ def _check_arguments(name: str, arguments: Mapping[str, Any], tool: Mapping[str,
             limit = arguments["limit"]
             if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
                 raise _BadArguments("The limit is an integer of at least 1.")
+        if not isinstance(arguments.get("include_history", False), bool):
+            raise _BadArguments("include_history is true or false.")
     elif name == "memory_read":
         if not isinstance(arguments.get("path"), str):
             raise _BadArguments("The path is a string.")
@@ -713,7 +718,8 @@ def _invoke(
     if name == "memory_search":
         limit = arguments.get("limit", 10)
         return search.query(
-            root, str(arguments.get("words") or ""), reader=reader, limit=int(limit), source=source
+            root, str(arguments.get("words") or ""), reader=reader, limit=int(limit), source=source,
+            include_history=arguments.get("include_history") is True,
         )
     if name == "memory_read":
         lines = arguments.get("lines") if isinstance(arguments.get("lines"), str) else None
