@@ -44,7 +44,13 @@ replacement characters and named in ``index status``.
 
 Aliases are matched from the registry before words. Vectors run only when
 ``[embeddings] provider`` is not ``none`` and a provider of that name is
-registered. Nothing here opens a network connection.
+registered. A unit's vector is of its current text; the whole text of a unit
+that carries history has a vector of its own, which ranks only a search that
+asks for history. Nothing here opens a network connection.
+
+A search does not look at a tree's pages, so a writer whose old text must stop
+answering at once (a retraction) writes through ``replace_pages``: the index
+forgets the pages before they are written and takes them in again after.
 """
 
 from __future__ import annotations
@@ -59,8 +65,8 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePath as Path, PurePosixPath
@@ -74,7 +80,7 @@ from .config import Config, load_config
 from .credentials import shown as show_text
 from .errors import storage_error, MemoryForestError, door_refusal
 from .locking import atomic_write, hold_lock
-from .model import TimelineLine, parse_page
+from .model import RECORD_SECTION, RecordLine, TimelineLine, parse_page
 from .registry import COLLECTION_OWN_SECTIONS, about_ids, normalize_name
 from .safety import require_real_root
 from .scope import ALL_LANES, Scope, for_reader
@@ -87,7 +93,8 @@ INDEX_RELATIVE = f"{layout.STATE_DIR}/{INDEX_FILENAME}"
 POINTER_FILENAME = derived.POINTER_FILENAME
 _INDEX_NAME = re.compile(r"index(?:-[0-9a-f]{16})?\.sqlite\Z")
 # 4: the metadata names the tables that held rows (``filled``), so an emptied table is damage.
-SCHEMA = "4"
+# 5: a unit keeps its page's status and successor. 6: a unit's current text is embedded apart from its history.
+SCHEMA = "6"
 LOCK_NAME = "index"
 # When the masking changed, a query waits this long for another build before it refuses to answer.
 MASKING_WAIT_SECONDS = 60.0
@@ -302,6 +309,87 @@ def update_files(
     if not result.get("busy"):
         result["indexed"] = True
     return result
+
+
+@_public
+def replace_pages(
+    root: str | os.PathLike[str],
+    paths: Sequence[str],
+    write: Callable[[], Any],
+    *,
+    wait_seconds: float = 0.0,
+) -> tuple[Any, dict[str, Any]]:
+    """Write pages whose old text a search must stop answering from: forget them, write, index them again.
+
+    A search does not look at a tree's pages; it answers from the rows the last build or update left. So
+    the index lock is held from before the write until the pages are indexed again, and the index forgets
+    ``paths`` first. From the write on, a search finds those pages as they now stand or does not find
+    them, and ``index status`` lists a page the index does not hold. An index a read would build again
+    before it answers (none yet, another version's, other masking), or refuses until it is reset, has
+    nothing to forget.
+
+    When the index lock is held elsewhere, or the index cannot forget the pages, ``write`` is not called
+    and the refusal says so: nothing was written. When ``write`` raises, the pages are indexed again as
+    they stand and the refusal is raised on. Returns what ``write`` returned, and whether the index now
+    holds the pages: ``{"indexed": True}``, or ``{"indexed": False, "reason": code, "command": command}``
+    with the command that brings them in.
+    """
+    safe = require_real_root(root)
+    wanted = sorted({layout.normalize(item) for item in paths})
+    with ExitStack() as held:
+        try:
+            held.enter_context(_index_writer(safe, wait_seconds))
+        except MemoryForestError as exc:
+            if exc.code not in _BUSY_CODES:
+                raise
+            raise index_busy_error(
+                f"{_LOCK_HELD_MESSAGE} Nothing was written.",
+                waited_seconds=max(0.0, wait_seconds), path=_index_message_path(safe),
+            ) from exc
+        forgotten = _forget_held(safe, wanted)
+        try:
+            written = write()
+        except BaseException:
+            if forgotten:
+                _index_again_held(safe, wanted)
+            raise
+        return written, _index_again_held(safe, wanted)
+
+
+def _forget_held(root: Path, paths: Sequence[str]) -> bool:
+    """Drop those files' rows from an index a read answers from. The caller holds the index lock.
+
+    False when there was nothing to forget: a read builds this index again before it answers, or refuses
+    it until a reset publishes a new one. Any other state a read cannot answer from is raised, and so is
+    a failure to drop the rows: the caller then writes nothing.
+    """
+    reading = _facts(root)
+    reading.close()
+    decision = derived.decide(reading.facts, "read")
+    if decision.build_first or decision.code == "index_unreadable":
+        return False
+    if decision.code is not None:
+        raise derived.refusal(decision, reading)
+    _write_held(root, list(paths), verify=False, forget=frozenset(paths))
+    return True
+
+
+def _index_again_held(root: Path, paths: Sequence[str]) -> dict[str, Any]:
+    """Index those files as they stand. The caller holds the index lock. A failure is told, never raised."""
+    try:
+        _write_held(root, list(paths), verify=False)
+    except MemoryForestError as exc:
+        refused = exc
+    except sqlite3.Error as exc:
+        refused = _leaked_sqlite(root, exc)
+    except OSError as exc:
+        refused = edge_refusal(exc, root)
+    except Exception as exc:  # noqa: BLE001 - the pages are written; what failed after that is told, not raised
+        refused = internal_error(exc)
+    else:
+        return {"indexed": True}
+    code = "index_io_error" if refused.code in INTERNAL_CODES else refused.code
+    return {"indexed": False, "reason": code, "command": refused.command or _BUILD_COMMAND}
 
 
 @_public
@@ -1169,6 +1257,7 @@ def _write_held(
     verify: bool,
     busy_seconds: float = WRITER_TIMEOUT_SECONDS,
     masker: _Masker | None = None,
+    forget: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Write the index in place, in one transaction. The caller holds the index lock.
 
@@ -1176,6 +1265,7 @@ def _write_held(
     fingerprint that differs from the one in the file empties it and indexes every file, inside the same
     transaction. Nothing is unlinked: no journal, WAL or shared-memory file another connection may hold.
     The facts are read again under the lock (the state may have changed since the call decided).
+    A file named in ``forget`` is left out as if it were not on disk: its rows go and none are written.
     """
     masker = masker or _Masker(load_config(root))
     reading = _facts(root, open_index=False)
@@ -1219,7 +1309,10 @@ def _write_held(
         wanted = sorted(present) if walk else sorted(set(paths or ()))
         updated = 0
         for relative in wanted:
-            path = present.get(relative) if walk else _file_at(root, relative)
+            if relative in forget:
+                path = None
+            else:
+                path = present.get(relative) if walk else _file_at(root, relative)
             if path is None:
                 if connection.execute("SELECT 1 FROM files WHERE path = ?", (relative,)).fetchone():
                     _drop_path(connection, relative)
@@ -1415,9 +1508,10 @@ _SELECTED_COLUMNS = {
     "times": ("unit_id", "start_utc", "end_utc", "zone"),
     "units": (
         "id", "path", "address", "layer", "tree", "agent", "kind", "subjects", "heading", "text",
-        "line_start", "line_end", "page_zone",
+        "line_start", "line_end", "page_zone", "status", "pointer",
     ),
     "vectors": ("unit_id", "vector"),
+    "history_vectors": ("unit_id", "vector"),
 }
 # The word indexes a search matches against.
 _MATCHED_TABLES = ("units_words", "units_tri")
@@ -1521,7 +1615,9 @@ def _create_schema(connection: sqlite3.Connection, *, trigram: bool) -> None:
             text TEXT NOT NULL,
             line_start INTEGER NOT NULL,
             line_end INTEGER NOT NULL,
-            page_zone TEXT NOT NULL
+            page_zone TEXT NOT NULL,
+            status TEXT NOT NULL,
+            pointer TEXT NOT NULL
         )""",
         "CREATE INDEX units_path ON units(path)",
         "CREATE INDEX units_address ON units(address)",
@@ -1533,7 +1629,10 @@ def _create_schema(connection: sqlite3.Connection, *, trigram: bool) -> None:
         )""",
         "CREATE INDEX times_start ON times(start_utc)",
         "CREATE INDEX times_unit ON times(unit_id)",
+        # ``vectors`` holds a unit's current text; ``history_vectors`` the whole text of a unit that
+        # carries history, which only a search that asks for history ranks by.
         "CREATE TABLE vectors (unit_id INTEGER PRIMARY KEY, vector TEXT NOT NULL)",
+        "CREATE TABLE history_vectors (unit_id INTEGER PRIMARY KEY, vector TEXT NOT NULL)",
         "CREATE VIRTUAL TABLE units_words USING fts5(heading, text, tokenize = 'unicode61 remove_diacritics 2')",
         "CREATE TABLE cjk_grams (gram TEXT NOT NULL, unit_id INTEGER NOT NULL)",
         "CREATE INDEX cjk_grams_gram ON cjk_grams(gram)",
@@ -1775,32 +1874,47 @@ def _insert_units(
         {**unit, "heading": masker.shown(unit["heading"]), "text": masker.shown(unit["text"])} for unit in units
     ]
     provider = embeddings.get(config.embeddings.provider)
-    vectors: Sequence[Sequence[float]] | None = None
+    first = int(connection.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM units").fetchone()[0])
+    ids = range(first, first + len(shown_units))
+    current_vectors: list[tuple[int, Sequence[float]]] = []
+    whole_vectors: list[tuple[int, Sequence[float]]] = []
     if provider is not None:
+        # A default search ranks by what a unit says now, so history never lifts a current statement:
+        # the current text is embedded apart from the whole text of a unit that carries history.
+        current_of: list[tuple[int, str]] = []
+        whole_of: list[tuple[int, str]] = []
+        for unit_id, unit in zip(ids, shown_units):
+            current, old = _current_text(unit)
+            if current is not None:
+                current_of.append((unit_id, current))
+            if old:
+                whole_of.append((unit_id, unit["text"]))
+        texts = [text for _unit_id, text in (*current_of, *whole_of)]
         try:
-            vectors = provider.embed([unit["text"] for unit in shown_units])
+            vectors = provider.embed(texts) if texts else []
         except Exception as exc:
             raise MemoryForestError(
                 "embeddings_failed",
                 "The registered embedding provider failed. Nothing was published.",
                 details={"provider": provider.name},
             ) from exc
-        if len(vectors) != len(shown_units):
+        if len(vectors) != len(texts):
             raise MemoryForestError(
                 "embeddings_failed",
                 "The embedding provider returned a different number of vectors than texts.",
                 details={"provider": provider.name},
             )
-    first = int(connection.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM units").fetchone()[0])
-    ids = range(first, first + len(shown_units))
+        current_vectors = [(unit_id, vector) for (unit_id, _text), vector in zip(current_of, vectors)]
+        whole_vectors = [(unit_id, vector)
+                         for (unit_id, _text), vector in zip(whole_of, vectors[len(current_of):])]
     connection.executemany(
         "INSERT INTO units (id, path, address, layer, tree, agent, kind, subjects, heading, text, "
-        "line_start, line_end, page_zone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "line_start, line_end, page_zone, status, pointer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 unit_id, unit["path"], unit["address"], unit["layer"], unit["tree"], unit["agent"], unit["kind"],
                 json.dumps(unit["subjects"], ensure_ascii=False), unit["heading"], unit["text"],
-                unit["line_start"], unit["line_end"], unit["page_zone"],
+                unit["line_start"], unit["line_end"], unit["page_zone"], unit["status"], unit["pointer"],
             )
             for unit_id, unit in zip(ids, shown_units)
         ],
@@ -1817,10 +1931,10 @@ def _insert_units(
             for start, end, zone in unit["times"]
         ],
     )
-    if vectors is not None:
+    for table, found in (("vectors", current_vectors), ("history_vectors", whole_vectors)):
         connection.executemany(
-            "INSERT INTO vectors (unit_id, vector) VALUES (?, ?)",
-            [(unit_id, json.dumps(list(vector))) for unit_id, vector in zip(ids, vectors)],
+            f"INSERT INTO {table} (unit_id, vector) VALUES (?, ?)",
+            [(unit_id, json.dumps(list(vector))) for unit_id, vector in found],
         )
     connection.executemany(
         "INSERT INTO cjk_grams (gram, unit_id) VALUES (?, ?)",
@@ -1839,6 +1953,7 @@ def _drop_path(connection: sqlite3.Connection, relative: str) -> None:
         connection.execute(f"DELETE FROM units_tri WHERE rowid IN {owned}", (relative,))
     connection.execute(f"DELETE FROM times WHERE unit_id IN {owned}", (relative,))
     connection.execute(f"DELETE FROM vectors WHERE unit_id IN {owned}", (relative,))
+    connection.execute(f"DELETE FROM history_vectors WHERE unit_id IN {owned}", (relative,))
     connection.execute(f"DELETE FROM cjk_grams WHERE unit_id IN {owned}", (relative,))
     connection.execute("DELETE FROM units WHERE path = ?", (relative,))
     connection.execute("DELETE FROM files WHERE path = ?", (relative,))
@@ -2082,6 +2197,9 @@ def _page_units(relative: str, text: str, info: layout.PathInfo, config: Config)
                 continue
             for unit in timeline_by_entry.get(owner, ()):
                 unit["times"].append(interval)
+    status, pointer = page_status(page)
+    for unit in units:
+        unit["status"], unit["pointer"] = status, pointer
     return units
 
 
@@ -2224,6 +2342,8 @@ def _unit(
         "path": relative,
         "subjects": [item for item in subjects if item],
         "page_zone": zone.key if isinstance(zone, ZoneInfo) else _zone_name(datetime.now(zone)),
+        "pointer": "",
+        "status": "",
         "text": text,
         "times": times,
         "tree": tree,
@@ -2498,8 +2618,17 @@ def query(
     config: Config | None = None,
     source: str | None = None,
     clock: Callable[[], float] = time.monotonic,
+    include_history: bool = False,
 ) -> dict[str, Any]:
-    """Registry names first, then words, then vectors when a provider is registered."""
+    """Registry names first, then words, then vectors when a provider is registered.
+
+    What the forest holds now is what a search answers with. A superseded or retracted page, a
+    ``[superseded …]`` line, and what an ``## Update record`` says a statement was or what was taken out
+    are history: they are left out, and a section some of whose lines were left out counts them by status
+    in ``history``. ``include_history`` brings them back, each as a section of its own; every section then
+    says its ``status`` (``active``, ``superseded`` or ``retracted``) and a superseded one its ``pointer``,
+    the page or record where the current statement is.
+    """
     safe = require_real_root(root)
     config = config or load_config(safe)
     words = question.strip()
@@ -2520,12 +2649,14 @@ def query(
         # An error of SQLite is decided by ``_checked_read``; ``index_protocol`` goes to the loop below,
         # which alone decides whether time is left.
         pages: dict[str, dict[str, Any]] = {}
-        _add_alias_hits(connection, pages, words, built, scope)
-        _add_word_hits(connection, pages, words, scope)
-        vector_note = _add_vector_hits(connection, pages, words, config, scope)
+        _add_alias_hits(connection, pages, words, built, scope, include_history)
+        _add_word_hits(connection, pages, words, scope, include_history)
+        vector_note = _add_vector_hits(connection, pages, words, config, scope, include_history)
         found = list(pages.values()) if wanted is None else narrow(safe, pages.values(), wanted)
         ordered = sorted(found, key=lambda item: (item["tier"], -item["score"], item["path"]))[:limit]
         payload = _envelope(scope, ordered, vectors=vector_note, question=words, root=safe)
+        if include_history:
+            payload["include_history"] = True
         if stale:
             payload["stale"] = stale
         if is_read_only(connection):
@@ -2746,12 +2877,134 @@ def _hides(named: str, scope: Scope, built: registry_mod.Registry) -> bool:
     return False
 
 
+# ─────────────────────────────── what is current and what is history ───────────────────────────────
+
+ACTIVE = "active"
+SUPERSEDED = "superseded"
+RETRACTED = "retracted"
+# What a leaf's ``status:`` says of the whole page (contract, section 4).
+PAGE_STATUSES = frozenset({SUPERSEDED, RETRACTED})
+_PAGE_KINDS = frozenset({"head", "section", "entry"})
+_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded \d{4}-\d{2}-\d{2}\] ")
+
+
+def page_status(page: Any) -> tuple[str, str]:
+    """What a page's frontmatter says of the whole page: ``(status, the page that replaced it)``.
+
+    ``("", "")`` for a page that is current. Only a superseded page names a page that replaced it.
+    """
+    status = page.field("status").strip()
+    if status not in PAGE_STATUSES:
+        return "", ""
+    return status, page.field("superseded_by").strip() if status == SUPERSEDED else ""
+
+
+def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """A unit's current text, and each part of it that is history, with its status, pointer and lines.
+
+    A page whose frontmatter says ``status: superseded`` or ``status: retracted`` is history whole. On any
+    other page three kinds of line are history (contract, section 4): a line with the prefix
+    ``[superseded YYYY-MM-DD]`` and the lines indented under it; in ``## Update record`` a change line,
+    whose ``was "…"`` is the statement the page no longer makes; and there a removal or an exclusion line
+    (``removed "…"``, ``not kept: …``), which names what was taken out. A superseded part points to where
+    the current statement or its record is. A lane's turn and a daily block are the raw record: they are
+    never split.
+    """
+    text, first = unit["text"], unit["line_start"]
+    if unit["kind"] not in _PAGE_KINDS:
+        return text, []
+    if unit["status"] in PAGE_STATUSES:
+        whole = {"line_end": unit["line_end"], "line_start": first, "pointer": unit["pointer"],
+                 "status": unit["status"], "text": text}
+        return "", [whole]
+    path = unit["path"]
+    in_record = unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold()
+    kept: list[str] = []
+    parts: list[dict[str, Any]] = []
+    under: int | None = None
+    for offset, line in enumerate(text.split("\n")):
+        indent = len(line) - len(line.lstrip(" \t"))
+        if under is not None and line.strip() and indent > under:
+            parts[-1]["text"] += "\n" + line
+            parts[-1]["line_end"] = first + offset
+            continue
+        under = None
+        status = pointer = ""
+        if _SUPERSEDED_LINE_RE.match(line):
+            status, pointer, under = SUPERSEDED, f"{path}#{layout.slugify(RECORD_SECTION)}", indent
+        elif in_record:
+            record = RecordLine.match(line)
+            if record is not None and record.was is not None and record.now is not None:
+                status, pointer = SUPERSEDED, path
+            elif record is not None and (record.removed is not None or record.not_kept is not None):
+                status = RETRACTED
+        if not status:
+            kept.append(line)
+            continue
+        parts.append({"line_end": first + offset, "line_start": first + offset, "pointer": pointer,
+                      "status": status, "text": line})
+    return "\n".join(kept), parts
+
+
+def _in_time_order(unit: dict[str, Any]) -> dict[str, Any] | None:
+    """A unit as a timeline shows it: one part, as written, without what was retracted.
+
+    A timeline is the course of things, so a superseded line stays, with its mark. What the owner took
+    back is no part of that course: a retracted page gives None, and a removal or exclusion line of a
+    record is left out of the text.
+    """
+    if unit["kind"] in _PAGE_KINDS and unit["status"] == RETRACTED:
+        return None
+    text = unit["text"]
+    _current, old = _history_of(unit)
+    taken = {number for item in old if item["status"] == RETRACTED
+             for number in range(item["line_start"], item["line_end"] + 1)}
+    if taken:
+        first = unit["line_start"]
+        text = "\n".join(line for offset, line in enumerate(text.split("\n")) if first + offset not in taken)
+    return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "", "status": ACTIVE,
+            "text": text}
+
+
+def _current_text(unit: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]]]:
+    """A unit's current text (None when history left it nothing but its heading), and its history."""
+    current, old = _history_of(unit)
+    body = current.split("\n")[1:] if unit["kind"] in ("section", "entry") else current.split("\n")
+    if not old or any(line.strip() for line in body):
+        return current, old
+    return None, old
+
+
+def _parts(unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
+    """What a matched unit can answer with: its current text, then (when ``history`` is asked for) its history.
+
+    The current part keeps the unit's address and lines. When history is left out, it counts what was
+    left out by status, so the caller can see there is more to ask for. A unit left with nothing but its
+    heading has no current part.
+    """
+    current, old = _current_text(unit)
+    found: list[dict[str, Any]] = []
+    if current is not None:
+        part = {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "",
+                "status": ACTIVE, "text": current}
+        if old and not history:
+            part["history"] = {
+                status: sum(1 for item in old if item["status"] == status)
+                for status in (RETRACTED, SUPERSEDED) if any(item["status"] == status for item in old)
+            }
+        found.append(part)
+    if history:
+        found.extend(old)
+    return found
+
+
 def _add_alias_hits(
     connection: sqlite3.Connection,
     pages: dict[str, dict[str, Any]],
     question: str,
     built: registry_mod.Registry,
     scope: Scope,
+    history: bool = False,
 ) -> None:
     folded = normalize_name(question)
     matches: list[tuple[int, str, str, str, str, list[str]]] = []
@@ -2781,12 +3034,13 @@ def _add_alias_hits(
             continue
         seen.add((subject_id, home))
         why = f'{kind}: "{text}" names {subject_id}'
-        _attach(connection, pages, home, scope, why, tier=0, score=length + 1000)
+        _attach(connection, pages, home, scope, why, tier=0, score=length + 1000, history=history)
         for leaf in about:
             if (subject_id, leaf) in seen:
                 continue
             seen.add((subject_id, leaf))
-            _attach(connection, pages, leaf, scope, f"about: names {subject_id}", tier=0, score=length)
+            _attach(connection, pages, leaf, scope, f"about: names {subject_id}", tier=0, score=length,
+                    history=history)
 
 
 def _attach(
@@ -2798,6 +3052,7 @@ def _attach(
     *,
     tier: int,
     score: int,
+    history: bool = False,
 ) -> None:
     path, _, address = spec.partition("#")
     path = layout.normalize(path)
@@ -2813,7 +3068,9 @@ def _attach(
         heads = [row for row in rows if row["kind"] == "head"]
         rows = heads[:1] or rows[:1]
     for row in rows:
-        _add_row(pages, _row_dict(row), why, tier=tier, score=score, scope=scope)
+        unit = _row_dict(row)
+        for part in _parts(unit, history):
+            _add_row(pages, unit, part, why, tier=tier, score=score, scope=scope, history=history)
 
 
 def _add_word_hits(
@@ -2821,6 +3078,7 @@ def _add_word_hits(
     pages: dict[str, dict[str, Any]],
     question: str,
     scope: Scope,
+    history: bool = False,
 ) -> None:
     tokens = _tokens(question)
     if not tokens:
@@ -2857,10 +3115,14 @@ def _add_word_hits(
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        matched = [token for token in tokens if _token_in(token, unit["heading"] + "\n" + unit["text"])]
-        if not matched:
-            continue
-        _add_row(pages, unit, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope)
+        for part in _parts(unit, history):
+            # The heading names the section's current text; a part of its history answers for its own words.
+            where = part["text"] if part["status"] != ACTIVE else unit["heading"] + "\n" + part["text"]
+            matched = [token for token in tokens if _token_in(token, where)]
+            if not matched:
+                continue
+            _add_row(pages, unit, part, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope,
+                     history=history)
 
 
 def _units_by_id(connection: sqlite3.Connection, ids: Iterable[int]) -> list[sqlite3.Row]:
@@ -2884,14 +3146,19 @@ def _add_vector_hits(
     question: str,
     config: Config,
     scope: Scope,
+    history: bool = False,
 ) -> str:
+    """Rank by vectors. A unit's current part is scored by the vector of its current text alone, so what a
+    page no longer says never lifts what it says now. Its history, when ``history`` is asked for, is
+    scored by the vector of the unit's whole text."""
     if config.embeddings.provider == "none":
         return "off"
     provider = embeddings.get(config.embeddings.provider)
     if provider is None:
         return "skipped"
     stored = connection.execute("SELECT unit_id, vector FROM vectors").fetchall()
-    if not stored:
+    whole = connection.execute("SELECT unit_id, vector FROM history_vectors").fetchall() if history else []
+    if not stored and not whole:
         return "skipped"
     try:
         query_vector = list(provider.embed([question])[0])
@@ -2901,40 +3168,56 @@ def _add_vector_hits(
             "The registered embedding provider failed. No network call was made by this package.",
             details={"provider": provider.name},
         ) from exc
-    ranked: list[tuple[float, int]] = []
-    for unit_id, raw in stored:
-        try:
-            vector = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        score = _cosine(query_vector, vector)
-        if score >= VECTOR_FLOOR:
-            ranked.append((score, int(unit_id)))
-    ranked.sort(key=lambda item: -item[0])
-    if not ranked:
+
+    def scores(found: Iterable[Any]) -> dict[int, float]:
+        kept: dict[int, float] = {}
+        for unit_id, raw in found:
+            try:
+                vector = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            score = _cosine(query_vector, vector)
+            if score >= VECTOR_FLOOR:
+                kept[int(unit_id)] = score
+        return kept
+
+    current_scores = scores(stored)
+    history_scores = scores(whole)
+    ids = sorted(set(current_scores) | set(history_scores),
+                 key=lambda unit_id: (-max(current_scores.get(unit_id, 0.0), history_scores.get(unit_id, 0.0)),
+                                      unit_id))
+    if not ids:
         return "used"
-    ids = [unit_id for _score, unit_id in ranked]
     rows = {int(row["id"]): row for row in _units_by_id(connection, ids)}
-    for score, unit_id in ranked:
+    for unit_id in ids:
         row = rows.get(unit_id)
         if row is None:
             continue
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        _add_row(pages, unit, f"vector: {score:.2f}", tier=2, score=int(score * 100), scope=scope)
+        for part in _parts(unit, history):
+            score = (current_scores if part["status"] == ACTIVE else history_scores).get(unit_id)
+            if score is None:
+                continue
+            _add_row(pages, unit, part, f"vector: {score:.2f}", tier=2, score=int(score * 100), scope=scope,
+                     history=history)
     return "used"
 
 
 def _add_row(
     pages: dict[str, dict[str, Any]],
     unit: dict[str, Any],
+    part: dict[str, Any],
     why: str,
     *,
     tier: int,
     score: int,
     scope: Scope,
+    history: bool = False,
 ) -> None:
+    """One part of a matched unit (``_parts``) as a section of its page. A part of a unit's history is a
+    section of its own: it has the unit's address and its own lines."""
     tree = unit["tree"] or (unit["agent"] if unit["agent"] in scope.trees else "")
     page = pages.get(unit["path"])
     if page is None:
@@ -2944,19 +3227,27 @@ def _add_row(
     page["score"] = max(page["score"], score)
     if tree and not page["tree"]:
         page["tree"] = tree
-    section = next((item for item in page["sections"] if item["address"] == unit["address"]), None)
+    key = (unit["address"], part["status"], part["line_start"])
+    section = next((item for item in page["sections"] if item["key"] == key), None)
     if section is None:
         section = {
             "address": unit["address"],
             "agent": unit["agent"],
             "heading": unit["heading"],
+            "key": key,
             "kind": unit["kind"],
-            "line_end": unit["line_end"],
-            "line_start": unit["line_start"],
-            "text": unit["text"],
+            "line_end": part["line_end"],
+            "line_start": part["line_start"],
+            "text": part["text"],
             "tree": tree,
             "why": [],
         }
+        if history:
+            section["status"] = part["status"]
+            if part["pointer"]:
+                section["pointer"] = part["pointer"]
+        elif part.get("history"):
+            section["history"] = part["history"]
         page["sections"].append(section)
     if why not in section["why"]:
         section["why"].append(why)
@@ -2987,6 +3278,7 @@ def _envelope(
                         "lines": [section["line_start"], section["line_end"]],
                         "text": section["text"],
                         "why": list(section["why"]),
+                        **{name: section[name] for name in ("history", "pointer", "status") if name in section},
                     }
                     for section in page["sections"]
                 ],
@@ -3042,6 +3334,8 @@ def _row_dict(row: sqlite3.Row) -> dict[str, Any]:
         "line_end": row["line_end"],
         "line_start": row["line_start"],
         "path": row["path"],
+        "pointer": row["pointer"],
+        "status": row["status"],
         "subjects": json.loads(row["subjects"]),
         "text": row["text"],
         "tree": row["tree"],

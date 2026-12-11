@@ -52,6 +52,7 @@ COLLECTION_KEYS: Final[tuple[str, ...]] = ("entity", "subtopic", "kind", "timezo
 COLLECTION_SUBTOPIC: Final[str] = "seen-once"
 COLLECTION_KIND: Final[str] = "collection"
 SUPERSEDED: Final[str] = "superseded"
+RETRACTED: Final[str] = "retracted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,9 +140,10 @@ def frontmatter_problems(view: ForestView, path: str, shape: Shape) -> list[Prob
     role = view.role(path)
     if role is layout.PageRole.LEAF:
         status, successor = page.field("status").strip(), page.field("superseded_by").strip()
-        if status and status != SUPERSEDED:
-            found.append(Problem("frontmatter_value_invalid", path, None, f"`status: {status}` is not `{SUPERSEDED}`"))
-        if bool(status) != bool(successor):
+        if status and status not in (SUPERSEDED, RETRACTED):
+            found.append(Problem("frontmatter_value_invalid", path, None,
+                                 f"`status: {status}` is not `{SUPERSEDED}` or `{RETRACTED}`"))
+        if (status == SUPERSEDED) != bool(successor):
             found.append(Problem("frontmatter_value_invalid", path, None,
                                  "`status: superseded` and `superseded_by:` go together"))
         if page.field("date").strip() and page.section("Timeline") is not None:

@@ -173,13 +173,14 @@ def subject(
             unit = search._row_dict(row)
             if subject_id not in unit["subjects"] or not search._visible(scope, unit["path"]):
                 continue
+            part = search._in_time_order(unit)
+            if part is None:
+                continue
             stamp = earliest.get(int(row["id"])) or "9999"
             current = page_stamp.get(unit["path"])
             if current is None or stamp < current:
                 page_stamp[unit["path"]] = stamp
-            search._add_row(
-                pages, unit, f"subject: {subject_id}", tier=0, score=0, scope=scope,
-            )
+            search._add_row(pages, unit, part, f"subject: {subject_id}", tier=0, score=0, scope=scope)
         found = list(pages.values()) if wanted is None else search.narrow(safe, pages.values(), wanted)
         ranked = sorted(found, key=lambda item: (page_stamp.get(item["path"], "9999"), item["path"]))
         payload = search._envelope(scope, ranked[:limit], root=safe)
@@ -269,8 +270,11 @@ def _collect(
             matched_lines = _matching_lines(unit["text"], when, config, page_zone)
             if matched_lines:
                 unit = {**unit, "text": "\n".join(matched_lines)}
+            part = search._in_time_order(unit)
+            if part is None or not part["text"].strip():
+                continue
             why = f"time: {row['start_utc']} falls in {phrase}"
-            search._add_row(pages, unit, why, tier=0, score=0, scope=scope)
+            search._add_row(pages, unit, part, why, tier=0, score=0, scope=scope)
             stamps.setdefault(unit["path"], row["start_utc"])
             if row["start_utc"] < stamps[unit["path"]]:
                 stamps[unit["path"]] = row["start_utc"]

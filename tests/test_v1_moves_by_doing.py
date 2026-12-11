@@ -790,6 +790,17 @@ def _route(path: str) -> Api:
 
 _add(FIX_ROWS, {code: Fix("folder", _route(wrong), _route(right)) for code, (wrong, right) in ROUTE_PATHS.items()})
 
+# retract.py: a retraction by lines says what those lines hold. The page is read again, and the lines are
+# named with what stands there now.
+NEVER_FITTED = 'Juno said "I never fitted them myself"'
+_add(FIX_ROWS, {
+    "retract_lines_changed": Fix(
+        "synthetic",
+        forest("retract", REPAIRS, "--lines", "22-22", "--expect", "three new elements", "--reason", NEVER_FITTED),
+        forest("retract", REPAIRS, "--lines", "22-22", "--expect", "two new elements", "--reason", NEVER_FITTED),
+    ),
+})
+
 # cli.py and core.py: the words of the 0.3 command line, and `init`, which makes a new folder. The command
 # line's parser refuses a word it does not know first (invalid_arguments); only a direct call of
 # `cli.run_command` with parsed words reaches unknown_command.

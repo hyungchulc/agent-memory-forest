@@ -259,7 +259,7 @@ name. Three kinds of line do not count:
    filing run, the upkeep run), followed by `notified`, `reminded`, `reported`, `alerted`, `checked`,
    `re-checked`, `ran`, `sent`, `logged`, `recorded` or `noted`, and a line that opens with a tool's name
    and `alerted` ("Calendar alerted …");
-3. a superseded line or page.
+3. a superseded line or page, or a retracted leaf (section 4, Retraction).
 
 The levels, with the defaults of the `[levels]` settings:
 
@@ -764,7 +764,9 @@ application, a stay, a trip.
      - `timezone: <zone>` when the leaf holds times;
      - `updated_at: YYYY-MM-DD`, the date of the latest evidence the leaf holds;
      - `date: YYYY-MM-DD` only on a leaf with no `## Timeline`;
-     - `status: superseded` with `superseded_by: <path>` when a newer leaf replaces it.
+     - `status: superseded` with `superseded_by: <path>` when a newer leaf replaces it, or
+       `status: retracted`, with no `superseded_by:`, when the owner took the leaf back (Retraction,
+       below). `status:` takes no other value.
   2. `# Title`, then the body in free sections. The summary of a watched video or a read page is that
      item's own section, `## About the video: <title>` or `## About the page: <title>`, one per item, so a
      section read alone says which item it describes.
@@ -812,6 +814,48 @@ A leaf's `kind:` names what its material is. It is one of this fixed list:
   `## Update record`, as a change line that quotes that statement and what replaced it.
 - A superseded Timeline line keeps its text, with the prefix `[superseded YYYY-MM-DD]`.
 - Every `## Update record` runs oldest first: a new line goes at the end.
+- A search answers with what the forest states now. Three things are history and are left out of an
+  answer unless the question asks for history (`forest search --include-history`, `include_history` of
+  `memory_search`):
+  1. a leaf with `status: superseded` or `status: retracted`, whole;
+  2. a `[superseded YYYY-MM-DD]` Timeline line, with the lines under it;
+  3. a line of an `## Update record` that quotes what a statement was (`was "…", now "…"`) or what was
+     taken out (`removed "…"`, `not kept: …`).
+
+  With history asked for, every part of an answer says which it is: `active`, `superseded` (with where
+  the current statement stands: the successor of a leaf, the record of a line, the page of a record
+  line) or `retracted`. A timeline is the course of things: it keeps what was superseded, with its mark,
+  and leaves out what was retracted. A read prints a page as it is written. A raw lane and a daily page
+  keep their bytes and are not history: a turn that said the old value is still a turn that was said.
+
+### Retraction
+
+When the owner says that something a page states is wrong and is to be taken back, with no newer
+statement to put in its place, it is retracted. A retraction is made at the owner's word and by
+`forest retract` only:
+
+1. `forest retract PATH --lines A-B --expect '…' --reason '…'` takes those lines out of a page of the
+   forest layers. `--expect` gives words those lines hold, as a read shows them: a page that changed
+   since it was read has other lines at those numbers, and when the lines do not say the words nothing
+   is retracted. The page's earlier version goes to the archive first (reason `retraction`), and the
+   page's `## Update record` gets one line for each statement taken out, in the `removed "…"` form with
+   the owner's words (What a record line is, above). A record trim keeps such a line whatever its age,
+   so a later run does not add back what the owner took out.
+2. `forest retract PATH --reason '…'` retracts a leaf whole. The leaf stays where it is, with
+   `status: retracted` in its frontmatter and a record line of that change that gives the owner's words.
+   Nothing of it is deleted, and it names no successor.
+3. The reason gives the owner's words: the owner's name and, in quotation marks, what the owner said. A
+   reason without them is refused.
+4. A frontmatter line, a heading, the `up:` link, a line of a list the tools keep and a line of an
+   `## Update record` are not retracted by their lines.
+5. What was retracted is history (Changes, above), and a retracted leaf counts no day (section 3).
+6. A retraction takes out what the named page states. A board's or a tree page's summary of it is that
+   page's own statement and is retracted by its own lines.
+7. What must not be restated anywhere is excluded, not retracted ("Do not record", below): a `removed`
+   line quotes what it took out.
+8. No search answers from a page as it stood before a retraction. The search index forgets the page
+   before the page is written and takes it in again after; when it cannot forget the page, nothing is
+   retracted.
 
 ### Language and quoted words
 
@@ -1219,7 +1263,12 @@ named below is in the package; `docs/tools.md` gives each one's flags and answer
   a description taken from the page. A forest that `forest check` calls clean has no lint hit of the codes
   the two share. **`forest lint`** checks the rules (section 8).
 - **`forest timeline`**, **`forest search`**, **`forest read`** and **`forest mcp`** find things (design,
-  sections 9 and 10).
+  sections 9 and 10). A search leaves history out unless it is asked for (section 4, Changes).
+- **`forest retract PATH [--lines A-B --expect '…'] --reason '…'`** takes back what a page states, at the
+  owner's word (section 4, Retraction): lines of a page of the forest layers, or a leaf whole. It runs as
+  one checked plan under the writer lock and writes the move log. It holds the index lock around the
+  write, so the search index never answers from the page as it stood. It is the owner's command; no tool
+  of `forest mcp` retracts.
 - **The stages** of section 10 have no command of their own: they read the lanes, the daily record and the
   forest and write through the tools above (design, section 11). When a stage runs model work over many
   pages (rewrites, split plans, tags, board summaries), each result is checked by code before it is
@@ -1303,3 +1352,10 @@ words and the date.
   carries a character, and is stored beside the name. Two agents are one only when their names have one
   key. Section 1 names `sources` and `turn` on a turn an agent wrote itself, and an id of its own for
   every such call.
+- **1.0.0 (unreleased), history and retraction.** Section 4 gains what a search leaves out unless history
+  is asked for (a superseded or retracted leaf, a superseded Timeline line, the old value or the removed
+  statement a record line quotes), the statuses an answer with history carries, and Retraction:
+  `forest retract`, `status: retracted` on a leaf, the `removed "…"` record line with the owner's
+  words, the words a retraction by lines expects those lines to hold, and the index that forgets a page
+  before it is retracted from. Section 3 counts no day for a retracted leaf, and section 9 names the
+  command.

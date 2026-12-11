@@ -28,8 +28,9 @@ from .safety import require_real_root
 
 
 # Operations whose `from` is still where it was: the line names a sibling made from it
-# (a split), so following a page to its present place passes over them.
-NON_MOVING_OPERATIONS: Final[frozenset[str]] = frozenset({"split", "copy"})
+# (a split), or says that what the page held was taken back while the page stayed (a
+# retraction), so following a page to its present place passes over them.
+NON_MOVING_OPERATIONS: Final[frozenset[str]] = frozenset({"split", "copy", "retract"})
 # Operations that end a chain in the archive (with `to` null, or `to` the page that took
 # the old one's facts).
 ARCHIVING_OPERATIONS: Final[frozenset[str]] = frozenset({"archive"})
