@@ -485,6 +485,38 @@ class RetractTests(HistoryTestCase):
         self.assertEqual(snapshot(self.root), before)
         self.assertEqual(moves(self.root), [])
 
+    def test_expected_prose_preserves_punctuation_inside_the_line(self) -> None:
+        prose = "In 2042. The plan used + and - in the note."
+        page = self.root / SETTINGS
+        original = "The firing limits Juno has set for Kiln Two.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            original, original + "\n" + prose + "\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, prose)
+        result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=prose,
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
+
+    def test_expected_nested_bullet_supports_read_text_and_repeated_flags(self) -> None:
+        page = self.root / SETTINGS
+        child = "Checked on the first load."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"- {BISQUE}\n  - {child}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, "- Bisque loads")
+        exact = self.exact_lines(SETTINGS, start, start + 1)
+        for text in (exact, "\n".join(exact), f"{BISQUE} {child}", f"{BISQUE} - {child}"):
+            with self.subTest(text=text):
+                result = retract.execute(self.root, SETTINGS, lines=f"{start}-{start}", expect=text,
+                                         reason=OWNER_SAID, today=TODAY, dry_run=True)
+                self.assertEqual(result["result"]["lines"], f"{start}-{start + 1}")
+        before = snapshot(self.root)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{start}-{start}", expect=BISQUE,
+                            reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(snapshot(self.root), before)
+
     def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
         before = snapshot(self.root)
         with self.assertRaises(MemoryForestError) as caught:
