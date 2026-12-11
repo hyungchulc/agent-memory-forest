@@ -71,4 +71,8 @@ jobs:
         with:
           name: dist
           path: dist/
+      # Rekor is written before the upload, and a 500 there publishes nothing.
+      # Trusted publishing still applies with attestations off.
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: false
