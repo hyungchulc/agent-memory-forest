@@ -797,7 +797,8 @@ _add(FIX_ROWS, {
     "retract_lines_changed": Fix(
         "synthetic",
         forest("retract", REPAIRS, "--lines", "22-22", "--expect", "three new elements", "--reason", NEVER_FITTED),
-        forest("retract", REPAIRS, "--lines", "22-22", "--expect", "two new elements", "--reason", NEVER_FITTED),
+        forest("retract", REPAIRS, "--lines", "22-22", "--expect", "Juno fitted the two new elements herself and a test firing to 600 °C ran clean.",
+               "--reason", NEVER_FITTED),
     ),
 })
 
