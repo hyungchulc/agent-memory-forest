@@ -85,7 +85,7 @@ deleted and rebuilt.
   `collection`), `about` (the other subjects it holds something about, or `none`), `timezone`,
   `updated_at`, and where they apply `standing` (the owner's standing statement that keeps a subject a
   leaf from its first day), `date` (a page about one dated event) and `status: superseded` with
-  `superseded_by`. Body: free sections, then `## Timeline` (one line per dated activity; the time index
+  `superseded_by`, or `status: retracted`. Body: free sections, then `## Timeline` (one line per dated activity; the time index
   reads them), `## Links` (one `up:` link) and `## Update record`.
 - The **cap** is 8 KB of a leaf's content. Over it the leaf splits by sub-topic; a pure event list may
   split by period (year, quarter, month, and a month still over the cap into runs of whole days). A file
@@ -416,14 +416,16 @@ changed since the build is not counted in a query's `stale`: `forest index statu
 next move, and `forest index build` brings it in. A query does walk `04 stm`, because it compiles the
 registry from the pages on every call: it reads every leaf (`docs/tools.md` states what a query costs).
 
-`forest search "<words>" [--as <reader>] [--limit N] [--json]` matches registry names and aliases first.
+`forest search "<words>" [--as <reader>] [--limit N] [--include-history] [--json]` matches registry names and aliases first.
 A subject named in the question brings its home and the leaves that name it in `about:`. Word matches
 follow. Vector matches run only when `[embeddings] provider` is not `none` and a provider of that name
 is registered in the process. The package ships no provider and contains no network client;
 `openai-compatible` records the intention and does nothing until something registers a provider. (The
 design's `[embeddings]` table is the switch; there is no separate `[search.embeddings]` table.) Results
 are one per page. Each matching section is included as written, with the lines to read and why it
-matched.
+matched. What a page no longer states (a superseded or retracted leaf, a superseded Timeline line, the
+old value or the removed statement a record line quotes) is left out unless `--include-history` asks for
+it, and is then marked `superseded` or `retracted` (contract, section 4, Changes and Retraction).
 
 `forest read <path>[#address] [--lines A-B] [--as <reader>]` prints that page or section. Numbers are
 starred and sign-in values are masked, as on every other read. A path or address outside the reader's

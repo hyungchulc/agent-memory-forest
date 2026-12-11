@@ -13,14 +13,17 @@ your own tree, or the whole forest if you are the owner's main agent.
 
 ## Which tool for which question
 
-- A name or a subject: `memory_search` with the name. It tries names and aliases first, then words.
+- A name or a subject: `memory_search` with the name. It tries names and aliases first, then words. It
+  answers with what the forest states now. What was superseded or retracted comes only with
+  `include_history`, each part marked `active`, `superseded` or `retracted`: ask for it when the question
+  is what used to be so, and never give a superseded or retracted part as the current answer.
 - A page or a section a result showed: `memory_read` with its path and lines.
 - A stretch of time ("yesterday evening", "the last 3 hours", a date or a range): `memory_timeline`. It
   includes the hours not filed yet.
 - Where something belongs, or a look around: `memory_navigate`, one level down from the root index.
 - Your own turn, when nothing else brings it in: `memory_log`.
 
-What each tool takes: `memory_search` takes `words` (and `limit`); `memory_read` takes `path` (and
+What each tool takes: `memory_search` takes `words` (and `limit`, and `include_history`, true or false); `memory_read` takes `path` (and
 `lines`, as `1-20`); `memory_timeline` takes `phrase` ("yesterday evening", a date, a range) or `subject`
 (a subject's id); `memory_navigate` takes `path` or nothing; `memory_log` takes `text`. An argument a tool
 does not know is refused.

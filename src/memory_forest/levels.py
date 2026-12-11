@@ -6,7 +6,7 @@ it is written with (the local date in the zone the line carries, or in
 ``forest.timezone`` when it names none); a leaf with no Timeline counts its
 ``date:``; a collection entry counts the lines of its page's Timeline that open
 with its name. Three kinds of line do not count: a reference line, a
-superseded line (or any line of a superseded leaf), and a line about an
+superseded line (or any line of a superseded or retracted leaf), and a line about an
 agent's or a tool's own work: one that opens with an agent's id or name, or a
 stage name (``levels.stage_names``), followed by a work verb
 (``levels.work_verbs``), or with a tool name (``levels.tool_names``) followed
@@ -47,6 +47,8 @@ from .safety import require_real_root
 ACTIONS: Final[tuple[str, ...]] = ("agent", "fill", "admit", "promote")
 NO_LEVEL: Final[str] = "none"
 _REFERENCE_MARK: Final[str] = ": recorded in `"
+# A leaf with one of these in `status:` counts no day: what it says is no longer the forest's statement.
+_OUT_OF_COUNT: Final[frozenset[str]] = frozenset({"superseded", "retracted"})
 
 
 class DayCounter:
@@ -90,7 +92,7 @@ class DayCounter:
 
     def leaf_days(self, text: str) -> set[str]:
         page = parse_page(text)
-        if page.field("status") == "superseded":
+        if page.field("status") in _OUT_OF_COUNT:
             return set()
         timeline = page.section("Timeline")
         if timeline is None:
@@ -100,7 +102,7 @@ class DayCounter:
 
     def entry_days(self, text: str, name: str) -> set[str]:
         page = parse_page(text)
-        if page.field("status") == "superseded":
+        if page.field("status") in _OUT_OF_COUNT:
             return set()
         timeline = page.section("Timeline")
         if timeline is None:

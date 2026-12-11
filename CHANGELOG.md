@@ -4,6 +4,19 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+- A search answers with what the forest states now. A superseded leaf, a `[superseded …]` Timeline line
+  and the old value or removed statement an `## Update record` line quotes are history and no longer come
+  back from `forest search` or `memory_search` unless the call asks for them: `--include-history` on the
+  command, `include_history` on the tool. With it every part of the answer carries a status (`active`,
+  `superseded`, `retracted`) and a superseded part points at where the current statement stands. The index
+  schema is 5: an index built by an earlier version is built again by the first search or build.
+- `forest retract PATH [--lines A-B] --reason '…'` takes back what a page states, at the owner's word.
+  With `--lines` it takes the lines out, keeps the page as it stood in the archive and writes a
+  `removed "…"` record line with the owner's words; without it a leaf is retracted whole and stays in
+  place with `status: retracted`. What was retracted leaves default searches and timelines, a new index
+  made from the pages does not bring it back, and a retracted leaf counts no day toward a level. The
+  reason must carry the owner's words. Nothing is deleted: there is no purge, and a raw lane keeps its
+  bytes.
 - The front page's install steps use the package on PyPI. This release is a beta, so they pin
   `1.0.0b1` or pass `--pre`; a clone remains a way to install from source.
 - A `Publish` workflow, run by hand, builds the distributions from a version tag and uploads them to PyPI
