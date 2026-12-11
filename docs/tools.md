@@ -354,8 +354,8 @@ forest archive list --path "04 stm/bakery/ovens/deck-oven.md"
   statement taken out, with the reason.
 - `--expect 'TEXT'` is required with `--lines`. Give the complete selected text as `forest read` shows it,
   including indented continuations. Repeat the flag in reading order for multiple lines or statements;
-  spaces, line breaks and opening list markers do not affect the comparison. If the text does not exactly
-  match under the writer lock, the answer is `retract_lines_changed` and nothing is retracted. Read the page
+  whitespace is normalized and actual opening list markers may be omitted, but markers or numbers you
+  include must match what was read. If the text does not exactly match under the writer lock, the answer is `retract_lines_changed` and nothing is retracted. Read the page
   again and name the lines as they stand.
 - Without `--lines` it retracts a leaf whole: the leaf stays where it is with `status: retracted` in its
   frontmatter and a record line of that change. Nothing of it is deleted.

@@ -505,7 +505,8 @@ class RetractTests(HistoryTestCase):
         search.build(self.root)
         start = self.line_of(SETTINGS, "- Bisque loads")
         exact = self.exact_lines(SETTINGS, start, start + 1)
-        for text in (exact, "\n".join(exact), f"{BISQUE} {child}", f"{BISQUE} - {child}"):
+        for text in (exact, "\n".join(exact), f"{BISQUE} {child}", f"{BISQUE} - {child}",
+                     [f"- {BISQUE}", child]):
             with self.subTest(text=text):
                 result = retract.execute(self.root, SETTINGS, lines=f"{start}-{start}", expect=text,
                                          reason=OWNER_SAID, today=TODAY, dry_run=True)
@@ -516,6 +517,48 @@ class RetractTests(HistoryTestCase):
                             reason=OWNER_SAID, today=TODAY)
         self.assertEqual(caught.exception.code, "retract_lines_changed")
         self.assertEqual(snapshot(self.root), before)
+
+    def test_expected_list_payload_can_start_with_a_number(self) -> None:
+        date = "2050. 3. 2. vent check completed."
+        page = self.root / SETTINGS
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"- {BISQUE}\n- {date}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, "- 2050.")
+        for text in (date, f"- {date}"):
+            with self.subTest(text=text):
+                result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=text,
+                                         reason=OWNER_SAID, today=TODAY, dry_run=True)
+                self.assertEqual(result["result"]["retracted"], 1)
+
+    def test_expected_number_must_not_be_replaced_or_omitted_from_prose(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, second = "The element count was checked in", "2050. No change was needed."
+        item = "1. Raku uses a separate shelf."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n{first}\n{second}\n\n{item}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, first)
+        raku = self.line_of(SETTINGS, item)
+        before = snapshot(self.root)
+        for lines, expected in (
+            (f"{line}-{line+1}", [first, "2051. No change was needed."]),
+            (f"{line}-{line+1}", [first, "No change was needed."]),
+            (f"{raku}-{raku}", "7. Raku uses a separate shelf."),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaises(MemoryForestError) as caught:
+                    retract.execute(self.root, SETTINGS, lines=lines, expect=expected, reason=OWNER_SAID, today=TODAY)
+                self.assertEqual(caught.exception.code, "retract_lines_changed")
+                self.assertEqual(snapshot(self.root), before)
+        result = retract.execute(self.root, SETTINGS, lines=f"{raku}-{raku}", expect="Raku uses a separate shelf.",
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
+        result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line+1}", expect=[first, second],
+                                 reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 1)
+        self.assertIn(f"{first} {second}", page.read_text(encoding="utf-8"))
 
     def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
         before = snapshot(self.root)
