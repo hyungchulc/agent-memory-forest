@@ -295,6 +295,10 @@ def _resolve(safe_root: Any, query: str, *, depth: int) -> Resolution:
             return result
     archived_page = current.partition("#")[0]
     entry = archive.latest(safe_root, archived_page)
+    if entry is not None and not archived and _exists(safe_root, archived_page):
+        # The page is still there: the copy is one kept while it was rewritten (a retraction, `archive put
+        # --keep`), and nothing at this address went to the archive.
+        entry = None
     if entry is not None or archived:
         result.status, result.path = "archived", current
         result.archive = entry.as_dict() if entry is not None else None

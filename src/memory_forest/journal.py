@@ -31,7 +31,7 @@ from typing import Any, Final
 
 from . import layout, system
 from .errors import MemoryForestError
-from .locking import _fsync_directory, atomic_write
+from .locking import _fsync_directory, atomic_write, whole_lines_size
 
 JOURNAL_DIR: Final[str] = f"{layout.STATE_DIR}/journal"
 JOURNAL_FILE: Final[str] = f"{JOURNAL_DIR}/commit.json"
@@ -50,7 +50,6 @@ def write(root: str | os.PathLike[str], *, label: str, before: dict[str, str | N
     folder = Path(root) / JOURNAL_DIR
     system.make_folders(folder)
     _fsync_directory(folder.parent)
-    moves = system.look_or_none(layout.moves_path(root))
     data = {
         "schema": SCHEMA,
         "id": secrets.token_hex(8),
@@ -59,7 +58,7 @@ def write(root: str | os.PathLike[str], *, label: str, before: dict[str, str | N
         "pages": dict(sorted(before.items())),
         "made_dirs": list(made_dirs),
         "removed_dirs": list(removed_dirs),
-        "moves_bytes": moves.size if moves is not None and moves.kind == "file" else 0,
+        "moves_bytes": whole_lines_size(layout.moves_path(root)),
         "appends": dict(sorted((appends or {}).items())),
     }
     payload = json.dumps(data, ensure_ascii=True, sort_keys=True, indent=1).encode("ascii")

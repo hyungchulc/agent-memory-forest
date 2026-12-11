@@ -419,7 +419,8 @@ def refuse_recording_off(root: str | os.PathLike[str], agent: str) -> None:
     from . import setup_agent
 
     record = setup_agent.record(root, agent)
-    if record is not None and (record.get("answers") or {}).get("conversations") == "none":
+    answers = record.get("answers") if record is not None else None
+    if isinstance(answers, dict) and answers.get("conversations") == "none":
         raise MemoryForestError(
             "recording_off",
             "The owner chose to bring none of this agent's conversations into the forest, so no turn of it "

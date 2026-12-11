@@ -9,7 +9,7 @@ end of the page, are how an agent connects itself. Each example before those thr
 forest of a bakery owner, Ilse Varrow, with a `bakery` tree, a `people` tree and an agent tree `front-desk`. The rules the
 tools keep are in the [contract](contract.md); generated agent names use marked numeric references,
 and examples below show their decoded display text. The settings they read are in the
-[design](v1-design.md#12-settings).
+[design](v1-design.md#12-settings-foresttoml).
 
 ## An agent's tree, with no command for it
 

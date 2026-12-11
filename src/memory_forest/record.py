@@ -119,10 +119,23 @@ def carries_owner_words(text: str, *, config: Config) -> bool:
     return pattern.search(text) is not None
 
 
-def _statement_part(text: str) -> str:
-    """A record line's text before its ``Why:`` and ``Source:`` (where it says what happened)."""
-    found = _REASON_OR_SOURCE_RE.search(text)
-    return text if found is None else text[: found.start()]
+def _statement_part(text: str, quoted: Iterable[str] = ()) -> str:
+    """A record line's text before its ``Why:`` and ``Source:`` (where it says what happened).
+
+    ``quoted`` are the forms the line quotes (``was "…", now "…"``, ``removed "…"``). What stands inside
+    them is the page's own statement, so a ``Why:`` or ``Source:`` there ends nothing; and a line whose
+    subject is itself called ``Sources`` or ``Why`` (a heading of that name) opens with its subject.
+    """
+    masked = text
+    for form in quoted:
+        at = masked.find(form)
+        if at >= 0:
+            masked = masked[:at] + "\x00" * len(form) + masked[at + len(form):]
+    for found in _REASON_OR_SOURCE_RE.finditer(masked):
+        if found.start() == 0 and masked[found.end():].lstrip(" ").startswith("\x00"):
+            continue
+        return text[: found.start()]
+    return text
 
 
 def _names_place(text: str) -> bool:
@@ -171,8 +184,11 @@ def classify(line: str, *, config: Config) -> Kind | None:
     record = RecordLine.match(bare)
     if record is None:
         return None
-    statement = _statement_part(record.text)
     change = record.was is not None and record.now is not None
+    quoted = [f'was "{record.was}", now "{record.now}"'] if change else []
+    if record.removed is not None:
+        quoted.append(f'removed "{record.removed}"')
+    statement = _statement_part(record.text, quoted)
     removal = record.removed is not None and f'removed "{record.removed}"' in statement
     exclusion = record.not_kept is not None and f"not kept: {record.not_kept}" in statement
     if (change or removal or exclusion) and carries_owner_words(record.text, config=config):

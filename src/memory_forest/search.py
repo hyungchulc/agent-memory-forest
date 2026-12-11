@@ -2922,12 +2922,19 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     kept: list[str] = []
     parts: list[dict[str, Any]] = []
     under: int | None = None
+    blank: list[str] = []  # blank lines after a superseded line: its own when a line under it follows
     for offset, line in enumerate(text.split("\n")):
         indent = len(line) - len(line.lstrip(" \t"))
-        if under is not None and line.strip() and indent > under:
-            parts[-1]["text"] += "\n" + line
-            parts[-1]["line_end"] = first + offset
+        if under is not None and not line.strip():
+            blank.append(line)
             continue
+        if under is not None and indent > under:
+            parts[-1]["text"] += "".join("\n" + item for item in blank) + "\n" + line
+            parts[-1]["line_end"] = first + offset
+            blank = []
+            continue
+        kept.extend(blank)
+        blank = []
         under = None
         status = pointer = ""
         if _SUPERSEDED_LINE_RE.match(line):
@@ -2943,6 +2950,7 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
             continue
         parts.append({"line_end": first + offset, "line_start": first + offset, "pointer": pointer,
                       "status": status, "text": line})
+    kept.extend(blank)
     return "\n".join(kept), parts
 
 
@@ -2962,6 +2970,10 @@ def _in_time_order(unit: dict[str, Any]) -> dict[str, Any] | None:
     if taken:
         first = unit["line_start"]
         text = "\n".join(line for offset, line in enumerate(text.split("\n")) if first + offset not in taken)
+    if unit["kind"] in _PAGE_KINDS and unit["status"] == SUPERSEDED:
+        # A superseded leaf stays in the course of things, with its mark and its successor.
+        return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": unit["pointer"],
+                "status": SUPERSEDED, "text": text}
     return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "", "status": ACTIVE,
             "text": text}
 
@@ -3242,7 +3254,7 @@ def _add_row(
             "tree": tree,
             "why": [],
         }
-        if history:
+        if history or part["status"] != ACTIVE:
             section["status"] = part["status"]
             if part["pointer"]:
                 section["pointer"] = part["pointer"]
@@ -3370,9 +3382,13 @@ def _tokens(question: str) -> list[str]:
     return tokens
 
 
+# Thai, Lao, Tibetan, Myanmar and Khmer are written without spaces between words, as CJK is.
+_UNSPACED_RE = re.compile(r"[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff]")
+
+
 def _token_in(token: str, text: str) -> bool:
     haystack = normalize_name(text)
-    if _CJK_RE.search(token):
+    if _CJK_RE.search(token) or _UNSPACED_RE.search(token):
         return token in haystack
     return _contains_name(haystack, token)
 

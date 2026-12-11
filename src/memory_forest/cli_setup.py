@@ -30,7 +30,8 @@ def _as_agent_door(arguments: argparse.Namespace) -> None:
 
 
 def guide_text(part: str) -> str:
-    return system.read_text(GUIDE_DIR / f"{part}.md")
+    # A file of the package, not of a forest: an installer may leave it as a link to its own store.
+    return system.read_text(system.real_path(GUIDE_DIR / f"{part}.md"))
 
 
 def cmd_guide(arguments: argparse.Namespace) -> int:

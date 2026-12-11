@@ -71,7 +71,7 @@ REDACTED: Final[str] = "[REDACTED]"
 # The version of what ``shown`` does to a text (this module's rules and ``numbers.star_numbers``). Raise it with
 # any change that can make a read show less than before: text kept masked under the old rules (the search
 # index) is then masked again.
-MASKING_VERSION: Final[str] = "4"
+MASKING_VERSION: Final[str] = "5"
 FIX_REASON: Final[str] = "credential-masking"
 MIN_BARE: Final[int] = 3
 MAX_BARE: Final[int] = 64
@@ -115,7 +115,8 @@ def _rules(labels: tuple[str, ...], joining: tuple[str, ...], counts: tuple[str,
     join = r"(?:[ \t]+(?:" + "|".join(joins) + r")(?!\w))?" if joins else ""
     # A label set in bold or italics keeps its marks: `**PIN:** 4821`, `**PIN**: 4821`.
     # The value starts where these end; ``value_at`` says where it ends.
-    assign = re.compile(r"[*_]{0,3}" + join + r"[ \t]*[:=：](?![:=])[*_]{0,3}[ \t]*", re.IGNORECASE)
+    # A label that is a quoted key keeps its closing quote: `"pin": "4821"`, also inside a JSON string.
+    assign = re.compile(r"[*_]{0,3}(?:\\?[\"'`])?" + join + r"[ \t]*[:=：](?![:=])[*_]{0,3}[ \t]*", re.IGNORECASE)
     bare = re.compile(r"[*_]{0,3}" + join + r"[ \t]{1,3}", re.IGNORECASE)
     words = sorted({_phrase(word) for word in counts if word.strip()}, key=len, reverse=True)
     count = re.compile(r"[ \t]+(?:" + "|".join(words) + r")(?!\w)", re.IGNORECASE) if words else None
@@ -576,7 +577,7 @@ _OLD_HEADER_RE: Final = re.compile(
 _BEARER_RE: Final = re.compile(r"(?i)" + _START + r"bearer[ \t]+")
 _AUTH_GUARD_RE: Final = re.compile(r"(?i)authorization|bearer")
 _PRIVATE_KEY_RE: Final = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----",
     re.DOTALL,
 )
 _ACCESS_WORD_RE: Final = re.compile(
@@ -748,11 +749,11 @@ def mask_shapes(text: str, *, guarded: bool = True) -> str:
         # A block torn across a call still loses the line that names it.
         lines = []
         for line in text.split("\n"):
-            if "PRIVATE KEY-----" in line:
+            if "PRIVATE KEY-----" in line or "PRIVATE KEY BLOCK-----" in line:
                 line = _PRIVATE_KEY_RE.sub(REDACTED, line) if "-----" in line else REDACTED
-                if "PRIVATE KEY-----" in line:
-                    line = re.sub(r"-*BEGIN [A-Z0-9 ]*PRIVATE KEY-*", REDACTED, line)
-                    line = re.sub(r"-*END [A-Z0-9 ]*PRIVATE KEY-*", REDACTED, line)
+                if "PRIVATE KEY-----" in line or "PRIVATE KEY BLOCK-----" in line:
+                    line = re.sub(r"-*BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-*", REDACTED, line)
+                    line = re.sub(r"-*END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-*", REDACTED, line)
             lines.append(line)
         text = "\n".join(lines)
     if not guarded or _KEY_RE.search(text):
