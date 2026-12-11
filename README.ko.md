@@ -19,7 +19,7 @@ Agent Memory Forest는 agent가 알게 된 것을 내 디스크의 번호 붙은
 아니라 규칙이 정합니다. 페이지가 어디에 있어야 하는지, 어떤 subject가 자기 페이지를 가질 만큼 자랐는지는
 model이 아니라 코드가 판단합니다.
 
-**현재 상태:** 버전 `1.0.0b1`, beta입니다. 버전 1의 첫 공개 배포입니다. 0.3의 `memory-forest` 명령도
+**현재 상태:** 버전 `1.0.0b2`, beta입니다. 0.3의 `memory-forest` 명령도
 나란히 설치된 채로 남아 있습니다([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -35,7 +35,7 @@ Windows에서는 WSL2를 쓰고 forest를 Linux filesystem 안에 두세요. 먼
 주세요. 패키지는 PyPI에 있습니다. 이번 배포는 beta이므로, 버전을 지정하거나 `--pre`를 붙여 설치합니다.
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b1"
+python -m pip install "agent-memory-forest==1.0.0b2"
 # 버전을 지정하지 않을 때:
 python -m pip install --pre agent-memory-forest
 ```
@@ -367,7 +367,7 @@ forest doctor --as kiln-bot                    # 턴이 들어오고 MCP server�
 
 ## 현재 상태
 
-Agent Memory Forest는 beta 단계입니다. 이 트리의 버전은 1.0.0b1이고, 버전 1의 첫 공개 배포입니다.
+Agent Memory Forest는 beta 단계입니다. 이 트리의 버전은 1.0.0b2입니다.
 
 - **작성 완료:** contract, 설계, concepts와 agents 안내서, contract를 따르는 가상의 synthetic forest.
 - **Milestone 1, 뼈대:** `forest` 구조 명령(registry, move, levels, collections, history 파일을 쓰는
