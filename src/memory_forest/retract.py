@@ -117,11 +117,16 @@ def _refuse_lines(message: str, target: str, lines: tuple[int, int]) -> NoReturn
     raise MemoryForestError("arguments_invalid", message, details={"lines": f"{lines[0]}-{lines[1]}", "path": target})
 
 
+def _without_opening_mark(words: str) -> str:
+    """Strip a list marker only at the start, never punctuation inside the text."""
+    mark = _LIST_MARK_RE.match(words)
+    return words[mark.end():] if mark else words
+
+
 def _statement(lines: list[_Line]) -> str:
     """One statement as a record line quotes it: its lines joined, without the list mark."""
     words = " ".join(" ".join(line.text.split()) for line in lines)
-    mark = _LIST_MARK_RE.match(words)
-    return words[mark.end():] if mark else words
+    return _without_opening_mark(words)
 
 
 def _opens(line: _Line, previous: _Line | None, floor: int) -> bool:
@@ -151,11 +156,12 @@ def _without(raws: list[str], gone: set[int | None]) -> list[str]:
     return kept
 
 
-def _expected(expect: Iterable[str] | None) -> list[str]:
-    """The texts the caller expects, each on one line with single spaces; an empty one says nothing."""
+def _expected(expect: Iterable[str] | None, *, by_line: bool = False) -> list[str]:
+    """Normalize each argument, preserving line boundaries for selected-line checks."""
     if isinstance(expect, str):
         expect = [expect]
-    return [words for words in (" ".join(str(item).split()) for item in expect or ()) if words]
+    parts = (part for item in expect or () for part in (str(item).splitlines() if by_line else [str(item)]))
+    return [words for words in (" ".join(part.split()) for part in parts) if words]
 
 
 def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iterable[str], span: str | None) -> None:
@@ -163,12 +169,17 @@ def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iter
 
     The plan is made under the writer lock, so the text checked here is the text the retraction takes.
     """
-    said = " ".join(" ".join(str(shown(text, config=plan.config)).split()) for text in held)
+    visible = [" ".join(str(shown(text, config=plan.config)).split()) for text in held]
+    said = " ".join(visible)
     if span is not None:
-        # Line numbers are only a locator. Fragments may survive a changed statement or
-        # accidental wider selection; require the complete selected statement text.
-        selected = " ".join(_LIST_MARK_RE.sub("", words, count=1) for words in expected)
-        missing = list(expected) if selected != said else []
+        # Match the complete selected text. Accept literal copied lines first, or the same
+        # words without opening list markers. In a flattened argument, interior punctuation
+        # is never treated as a Markdown marker.
+        literal = " ".join(expected)
+        unmarked = " ".join(_without_opening_mark(part) for part in expected)
+        unmarked_lines = " ".join(_without_opening_mark(line) for line in visible)
+        matches = literal == said or unmarked in (unmarked_lines, _without_opening_mark(said))
+        missing = [] if matches else list(expected)
     else:
         missing = [words for words in expected if words not in said]
     if not missing:
@@ -247,7 +258,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
         else:
             statements[-1].append(line)
         previous = line
-    _check_expected(plan, target, expected, (_statement(statement) for statement in statements),
+    _check_expected(plan, target, expected, (line.text for line in taken),
                     f"{taken[0].number}-{taken[-1].number}")
     plan.keep_copy(target, reason=ARCHIVE_REASON)
     gone = {(line.where, line.section, line.index) for line in taken}
@@ -329,7 +340,7 @@ def retract(
     target = _target(plan, path)
     why = _owner_reason(plan, reason)
     span = search.parse_lines(lines)
-    expected = _expected(expect)
+    expected = _expected(expect, by_line=span is not None)
     if span is None:
         result = _retract_leaf(plan, target, why, expected)
     else:
@@ -367,7 +378,7 @@ def execute(
     nothing of the page (a search does not find it, and ``forest index status`` lists it), ``reason`` names
     why and ``next`` the command that brings it in. A retraction that is written is never told as refused.
     """
-    expected = _expected(expect)
+    expected = expect if isinstance(expect, str) else tuple(expect or ())
 
     def planned(plan: Plan) -> dict[str, Any]:
         return retract(plan, path, reason=reason, lines=lines, expect=expected)
