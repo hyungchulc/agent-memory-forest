@@ -19,7 +19,7 @@ Markdown pages in a few numbered folders on your own disk. Every fact has one ho
 than by the chat or the agent that brought it in, and code, not a model, decides where a page belongs and
 when a subject has grown enough to get pages of its own.
 
-**Status:** version `1.0.0b1`, a beta: the first public release of version 1. The 0.3 `memory-forest`
+**Status:** version `1.0.0b2`, a beta. The 0.3 `memory-forest`
 command stays installed beside it ([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ standard library. On Windows, use WSL2 and keep the forest on the Linux filesyst
 version pin, or with `--pre`:
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b1"
+python -m pip install "agent-memory-forest==1.0.0b2"
 # or, without a pin:
 python -m pip install --pre agent-memory-forest
 ```
@@ -373,8 +373,7 @@ two bots, two days of daily pages and a raw lane, about forty small files.
 
 ## Status
 
-Agent Memory Forest is beta software. The version in this tree is 1.0.0b1, the first public release of
-version 1.
+Agent Memory Forest is beta software. The version in this tree is 1.0.0b2.
 
 - **Written:** the contract, the design, the concepts and agents guides, and an invented synthetic forest
   that follows the contract.
