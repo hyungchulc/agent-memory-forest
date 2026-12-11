@@ -413,7 +413,11 @@ first, by size and time, from one listing of the daily and lane folders per quer
 holds the lock, or the folder cannot be written, the answer says `stale:` and how many of those files
 were left, and it reads the index that is already published. A page of `02 ltm`, `03 mtm` or `04 stm`
 changed since the build is not counted in a query's `stale`: `forest index status` lists it, with its
-next move, and `forest index build` brings it in. A query does walk `04 stm`, because it compiles the
+next move, and `forest index build` brings it in. A retraction does not leave its page to the next build:
+`forest retract` holds the index lock around its write, the index forgets the page before the page is
+written and takes it in again after, and when the index cannot forget the page nothing is written. So a
+search finds a retracted-from page as it now stands or, when the indexing after the write failed, does
+not find it until a build. A query does walk `04 stm`, because it compiles the
 registry from the pages on every call: it reads every leaf (`docs/tools.md` states what a query costs).
 
 `forest search "<words>" [--as <reader>] [--limit N] [--include-history] [--json]` matches registry names and aliases first.
@@ -421,7 +425,9 @@ A subject named in the question brings its home and the leaves that name it in `
 follow. Vector matches run only when `[embeddings] provider` is not `none` and a provider of that name
 is registered in the process. The package ships no provider and contains no network client;
 `openai-compatible` records the intention and does nothing until something registers a provider. (The
-design's `[embeddings]` table is the switch; there is no separate `[search.embeddings]` table.) Results
+design's `[embeddings]` table is the switch; there is no separate `[search.embeddings]` table.) A
+section's vector is made from what it states now. The whole text of a section that carries history is
+embedded apart, and that vector ranks its history only when history is asked for. Results
 are one per page. Each matching section is included as written, with the lines to read and why it
 matched. What a page no longer states (a superseded or retracted leaf, a superseded Timeline line, the
 old value or the removed statement a record line quotes) is left out unless `--include-history` asks for

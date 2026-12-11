@@ -277,6 +277,7 @@ REFUSALS: dict[str, tuple[str, str]] = {
     "rename_to_same": ("fix", ""),
     "rename_tree_unsupported": ("fix", ""),
     "repeats_removal_unsafe": ("report", ""),
+    "retract_lines_changed": ("fix", ""),
     "role_set": ("report", ""),
     "rollback_failed": ("report", ""),
     "root_above_file": ("fix", ""),

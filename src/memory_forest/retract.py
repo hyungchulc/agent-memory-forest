@@ -4,14 +4,17 @@ A retraction is a soft delete. Nothing leaves the forest's history, and nothing 
 answers a search that does not ask for history.
 
 - Lines of a page (``lines="A-B"``, numbered as a read or a search shows them) are taken out of the page.
-  The page as it stood goes to the archive first, and the page's ``## Update record`` gets one
-  ``removed "…"`` line for each statement taken out, with the owner's words. A record trim keeps such a
-  line whatever its age, so a later run does not add back what the owner took out.
+  The call also says what it expects those lines to hold (``expect``): a page that changed since it was
+  read has other lines at those numbers, and then nothing is taken out. The page as it stood goes to the
+  archive first, and the page's ``## Update record`` gets one ``removed "…"`` line for each statement
+  taken out, with the owner's words. A record trim keeps such a line whatever its age, so a later run
+  does not add back what the owner took out.
 - A whole leaf (no ``lines``) stays where it is with ``status: retracted``, and its record says so in the
   owner's words. Its lines stop counting toward its subject's level.
 
-Either way the move log gets a ``retract`` line, and after the write the search index is brought up to
-the page: a search returns what was retracted only with ``include_history``, marked ``retracted``.
+Either way the move log gets a ``retract`` line. The search index forgets the page before the page is
+written and takes it in again after (``search.replace_pages``), so no search answers from the page as it
+stood: a search returns what was retracted only with ``include_history``, marked ``retracted``.
 A raw lane and a daily page keep their bytes and are never retracted from.
 """
 
@@ -19,11 +22,13 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, NoReturn
 
 from . import layout, record, search
-from .errors import MemoryForestError, door_refusal
+from .credentials import shown
+from .errors import MemoryForestError
 from .locking import LockToken
 from .model import RECORD_SECTION, Page, RecordLine, UpLink, parse_page, split_line_ending
 from .plan import Plan, run, with_field
@@ -146,7 +151,40 @@ def _without(raws: list[str], gone: set[int | None]) -> list[str]:
     return kept
 
 
-def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str) -> dict[str, Any]:
+def _expected(expect: Iterable[str] | None) -> list[str]:
+    """The texts the caller expects, each on one line with single spaces; an empty one says nothing."""
+    if isinstance(expect, str):
+        expect = [expect]
+    return [words for words in (" ".join(str(item).split()) for item in expect or ()) if words]
+
+
+def _check_expected(plan: Plan, target: str, expected: Sequence[str], held: Iterable[str], span: str | None) -> None:
+    """Refuse unless what is about to be retracted says each expected text, as a read shows it.
+
+    The plan is made under the writer lock, so the text checked here is the text the retraction takes.
+    """
+    said = " ".join(" ".join(str(shown(text, config=plan.config)).split()) for text in held)
+    missing = [words for words in expected if words not in said]
+    if not missing:
+        return
+    details: dict[str, Any] = {"expected": missing, "path": target}
+    if span is not None:
+        details["lines"] = span
+        message = ("Those lines do not say what was expected, so nothing was retracted. Read the page again and "
+                   "name the lines as they stand.")
+    else:
+        message = "The leaf does not say what was expected, so nothing was retracted. Read the page again."
+    raise MemoryForestError("retract_lines_changed", message, details=details)
+
+
+def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, expected: Sequence[str]) -> dict[str, Any]:
+    if not expected:
+        raise MemoryForestError(
+            "arguments_invalid",
+            "A retraction by lines also says what those lines hold (--expect), so that lines that moved since "
+            "the page was read are not taken out in their place.",
+            details={"lines": f"{lines[0]}-{lines[1]}", "path": target},
+        )
     text = plan.read(target)
     page = parse_page(text)
     numbered = _numbered(page)
@@ -194,6 +232,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str) ->
             break
         chosen.append(following)
     taken = [line for line in chosen if not line.blank]
+    _check_expected(plan, target, expected, (line.text for line in taken), f"{taken[0].number}-{taken[-1].number}")
     # One record line for each statement taken out.
     statements: list[list[_Line]] = []
     previous: _Line | None = None
@@ -235,7 +274,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str) ->
     }
 
 
-def _retract_leaf(plan: Plan, target: str, why: str) -> dict[str, Any]:
+def _retract_leaf(plan: Plan, target: str, why: str, expected: Sequence[str]) -> dict[str, Any]:
     if layout.page_role(target) is not layout.PageRole.LEAF:
         raise MemoryForestError(
             "not_a_leaf",
@@ -252,6 +291,8 @@ def _retract_leaf(plan: Plan, target: str, why: str) -> dict[str, Any]:
             "The leaf is superseded: a search already leaves it out, and its successor holds what is current.",
             details={"path": target},
         )
+    if expected:
+        _check_expected(plan, target, expected, text.splitlines(), None)
     plan.update(target, with_field(text, STATUS_KEY, search.RETRACTED))
     line = RecordLine.make(plan.today, f"`{STATUS_KEY}:`", was="", now=search.RETRACTED, why=why).render()
     if record.classify(line, config=plan.config) is not record.Kind.OWNER_WORDS:
@@ -264,16 +305,36 @@ def _retract_leaf(plan: Plan, target: str, why: str) -> dict[str, Any]:
     return {"path": target, "retracted": 1, "whole": True}
 
 
-def retract(plan: Plan, path: str, *, reason: str | None = None, lines: str | None = None) -> dict[str, Any]:
-    """Plan one retraction: lines of a page, or a leaf whole. Refuses before anything is planned."""
+def retract(
+    plan: Plan,
+    path: str,
+    *,
+    reason: str | None = None,
+    lines: str | None = None,
+    expect: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Plan one retraction: lines of a page, or a leaf whole. Refuses before anything is planned.
+
+    ``expect`` is what the caller read there: each text must stand in what is retracted, as a read shows
+    it (spaces and line breaks aside). Lines are never retracted without it; a whole leaf may be.
+    """
     target = _target(plan, path)
     why = _owner_reason(plan, reason)
     span = search.parse_lines(lines)
-    result = _retract_leaf(plan, target, why) if span is None else _retract_lines(plan, target, span, why)
+    expected = _expected(expect)
+    if span is None:
+        result = _retract_leaf(plan, target, why, expected)
+    else:
+        result = _retract_lines(plan, target, span, why, expected)
     plan.log(OPERATION, target, None, why=why)
     plan.operations.append(f"{OPERATION} {target}" + ("" if span is None else f" lines {result['lines']}"))
     plan.settle()
     return result
+
+
+def _pages(report: dict[str, Any]) -> list[str]:
+    """The pages a plan's report says it writes, makes or removes."""
+    return sorted({*report.get("changed", ()), *report.get("created", ()), *report.get("removed", ())})
 
 
 def execute(
@@ -282,30 +343,49 @@ def execute(
     *,
     reason: str | None = None,
     lines: str | None = None,
+    expect: Iterable[str] | None = None,
     dry_run: bool = False,
     lock: LockToken | str | None = None,
     today: str | None = None,
 ) -> dict[str, Any]:
-    """Retract, then bring the search index up to the page.
+    """Retract, with the search index kept from answering out of the page as it stood.
 
-    The page is written first, all of it or nothing. The index follows: ``indexed`` says whether it now
-    holds the page as retracted, and when it does not, ``reason`` names why and ``next`` the command that
-    brings it in. A retraction that is written is never told as refused.
+    The retraction is planned once without writing, so every refusal of the plan comes before the index
+    is touched. Then, under the index lock, the index forgets the pages the plan writes, the plan is
+    written (all of it or nothing), and the pages are indexed again. When the index lock is held or the
+    index cannot forget the pages, the refusal says so and nothing is written.
+
+    ``indexed`` says whether the index holds the page as retracted. When it does not, the index holds
+    nothing of the page (a search does not find it, and ``forest index status`` lists it), ``reason`` names
+    why and ``next`` the command that brings it in. A retraction that is written is never told as refused.
     """
-    report = run(root, lambda plan: retract(plan, path, reason=reason, lines=lines), dry_run=dry_run, lock=lock,
-                 today=today)
-    if dry_run or not report.get("changed"):
-        return report
-    report["indexed"] = False
-    try:
-        outcome = search.update_files(root, report["changed"], wait_seconds=INDEX_WAIT_SECONDS)
-        report["indexed"] = bool(outcome.get("indexed"))
-        if not report["indexed"]:
-            report["reason"] = str(outcome.get("reason") or "index_busy")
-    except MemoryForestError as exc:
-        report["reason"] = exc.code
-    except OSError as exc:
-        report["reason"] = door_refusal(exc).code
+    expected = _expected(expect)
+
+    def planned(plan: Plan) -> dict[str, Any]:
+        return retract(plan, path, reason=reason, lines=lines, expect=expected)
+
+    preview = run(root, planned, dry_run=True, today=today)
+    if dry_run:
+        return preview
+    pages = _pages(preview)
+
+    def forgotten_only(plan: Plan) -> dict[str, Any]:
+        result = planned(plan)
+        plan.finish()
+        beyond = sorted(set(_pages(plan.report())) - set(pages))
+        if beyond:
+            # The forest changed since the index forgot the pages of the first plan: nothing is written.
+            raise MemoryForestError(
+                "page_changed_meanwhile", "A page changed on disk while the plan was made.",
+                details={"path": beyond[0]},
+            )
+        return result
+
+    report, index = search.replace_pages(
+        root, pages, lambda: run(root, forgotten_only, lock=lock, today=today), wait_seconds=INDEX_WAIT_SECONDS
+    )
+    report["indexed"] = bool(index.get("indexed"))
     if not report["indexed"]:
-        report["next"] = _BUILD_COMMAND
+        report["reason"] = str(index.get("reason") or "index_busy")
+        report["next"] = str(index.get("command") or _BUILD_COMMAND)
     return report
