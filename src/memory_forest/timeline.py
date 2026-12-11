@@ -29,10 +29,11 @@ from zoneinfo import ZoneInfo
 from . import layout, system
 from .config import Config, load_config
 from .errors import MemoryForestError
-from .model import TimelineLine
+from .model import RECORD_SECTION, RecordPointerLine, TimelineLine
 from .safety import require_real_root
 from .scope import for_reader
 from . import registry as registry_mod
+from . import record as record_mod
 from . import search
 
 
@@ -129,6 +130,7 @@ def query(
     """What falls in ``phrase`` across the raw lanes, the daily pages and the forest."""
     safe = require_real_root(root)
     config = config or load_config(safe)
+    _check_limit(limit)
     if source is not None:  # a source no lane of this reader has is refused before anything is brought in
         search.source_for(safe, for_reader(config, registry_mod.build(safe, config=config), reader, named=named,
                                            root=safe), source)
@@ -155,6 +157,7 @@ def subject(
     """The indexed sections whose subjects include ``subject_id``, in time order."""
     safe = require_real_root(root)
     config = config or load_config(safe)
+    _check_limit(limit)
     built = registry_mod.build(safe, config=config)
     scope = for_reader(config, built, reader, named=named, root=safe)
     wanted = search.source_for(safe, scope, source)
@@ -181,6 +184,8 @@ def subject(
             if current is None or stamp < current:
                 page_stamp[unit["path"]] = stamp
             search._add_row(pages, unit, part, f"subject: {subject_id}", tier=0, score=0, scope=scope)
+        for page in pages.values():
+            _add_trimmed_changes(safe, page, subject_id)
         found = list(pages.values()) if wanted is None else search.narrow(safe, pages.values(), wanted)
         ranked = sorted(found, key=lambda item: (page_stamp.get(item["path"], "9999"), item["path"]))
         payload = search._envelope(scope, ranked[:limit], root=safe)
@@ -192,6 +197,41 @@ def subject(
         return payload
 
     return search._checked_read(safe, read)
+
+
+def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str) -> None:
+    """The changes a record trim moved out of a page, as one more section of its record (contract, section
+    4, Record trim): a subject's history stays whole after a trim. Only a page whose record names where its
+    earlier lines are kept is read, and what the owner took back stays out, as on the page."""
+    held = number = None
+    for section in page["sections"]:
+        if section["kind"] != "section" or section["heading"].strip().casefold() != RECORD_SECTION.casefold():
+            continue
+        for offset, line in enumerate(section["text"].split("\n")):
+            if RecordPointerLine.match(line.strip()) is not None:
+                held, number = section, section["line_start"] + offset
+                break
+        if held is not None:
+            break
+    if held is None:
+        return
+    try:
+        archived = record_mod.archived_record_lines(root, page["path"])
+    except (MemoryForestError, OSError, system.Absent):
+        return
+    kept = [line.render() for line in archived if line.removed is None and line.not_kept is None]
+    if not kept:
+        return
+    page["sections"].append({
+        "address": held["address"], "agent": "", "heading": held["heading"],
+        "key": (held["address"], "trimmed", number), "kind": "section", "line_end": number, "line_start": number,
+        "text": "\n".join(kept), "tree": held["tree"], "why": [f"subject: {subject_id}", "record history"],
+    })
+
+
+def _check_limit(limit: int) -> None:
+    if limit < 1:
+        raise MemoryForestError("search_limit", "The limit is at least 1.", details={"limit": limit})
 
 
 @search._public
@@ -515,14 +555,16 @@ def _damaged_table(name: str, why: str) -> MemoryForestError:
 
 
 def _files() -> list[dict[str, Any]]:
-    if system.kind(_PHRASE_DIR) != "folder":
+    # The package's own tables: an installer may leave the folder or a table as a link to its own store.
+    folder = system.real_path(_PHRASE_DIR)
+    if system.kind(folder) != "folder":
         return []
     found = []
-    for entry in system.listing(_PHRASE_DIR):
+    for entry in system.listing(folder):
         if not entry.name.endswith(".json"):
             continue
         try:
-            value = json.loads(system.read_text(entry.path))
+            value = json.loads(system.read_text(system.real_path(entry.path)))
         except (system.Link, system.NotAFile, UnicodeError, json.JSONDecodeError) as exc:
             raise _damaged_table(entry.name, "it is not a JSON file") from exc
         if not isinstance(value, dict) or "language" not in value or "phrases" not in value:

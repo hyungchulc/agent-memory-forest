@@ -4,6 +4,50 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+- Corrections after a review of 1.0.0b2. Each one has a test that fails on that release.
+- Search and timelines: the indented lines of a `[superseded …]` Timeline item stay history when an empty
+  line stands inside the item; every row of a page whose `status:` is `superseded` carries that status and
+  its pointer; `forest timeline subject` also shows the changes whose record lines were trimmed into the
+  archive; `forest timeline query` and `forest timeline subject` refuse a `--limit` below 1
+  (`search_limit`), where a negative one had cut pages off the end without a word; and a word in Thai, Lao,
+  Khmer, Myanmar or Tibetan script, which are written without spaces, is found inside a line.
+- Retraction: a retracted or superseded leaf is no longer brought back by the upkeep commands. `forest
+  repeats` leaves such a leaf out, `forest collections demote` refuses it (`demote_unsupported`), and a
+  merge of two leaves that differ in `status:` is refused (`arguments_invalid`). `forest retract --lines`
+  refuses a `###` heading line, a line under an entry's own `### Update record`, a collection page's
+  `- entry:` line and an empty `--lines`. A record line whose quoted words hold `Why:` or `Source:` is
+  read whole. `forest move resolve` no longer calls a page archived because a retraction kept a copy of
+  it.
+- The write path: a line that a crash left half written at the end of an append-only file no longer
+  swallows the next row. An append starts on a new whole line, and an undo cuts the file back to its whole
+  lines. `forest recover` accepts a journal that names the index's own temporary files.
+- Masking: a card number written right after a colon or a comma, or beside other groups of digits, is
+  starred; so are an IBAN followed by a short word and an IBAN typed in lower case after the word IBAN or
+  an account word. A sign-in value under a quoted key (`"pin": "4821"`) and a PGP `PRIVATE KEY BLOCK` are
+  masked. The masking version is 5, so an index built under an earlier one is rebuilt. A transcript the
+  account cannot read no longer stops the sweep of the others.
+- Structure: promoting a branch to a tree writes no `## Pointers` on a tree page, which `forest check`
+  rejected; a pointer the board held by hand stays as a record line, and the tree's line on the root index
+  is the first sentence of its board, not its first line. A leaf merged into another subject no longer
+  names its new subject in `about:`. `forest move set --about` brings the named subjects' boards up to
+  date. An operation of a plan file whose argument has the wrong type is refused as `plan_file_invalid`.
+  A fenced block ends only at a fence of its own mark and length, so a `~~~` line inside a backtick block,
+  or a shorter fence inside a longer one, no longer hides the rest of the page from `forest check`.
+- `forest repeats apply` refuses (`repeats_removal_unsafe`) to take one line out of a statement written
+  over several lines. Two leaves could share the first line of a list item and end it in two ways; the
+  apply removed that line and left the rest of the item standing with no beginning.
+- The MCP door answers a line or a body that JSON cannot load (a number of thousands of digits, a value
+  nested too deep) with a parse error and keeps serving, turns away a request id that cannot be written
+  back, an `Origin` it cannot read and a `Host` written with digits that are not ASCII, and reports an
+  address that cannot be served as `mcp_bind`. `--http :PORT`, which bound every interface, is refused:
+  every interface is asked for by name, as `0.0.0.0:PORT`.
+- `forest lint --baseline` makes the folder of the baseline file, so the documented command runs in a new
+  forest. A setup record whose `answers` are not a table is treated as a record that cannot be read.
+  `forest setup` keeps the owner's comments inside `agents.orchestrators` and leaves a list it does not
+  change byte for byte.
+- An install whose files are symbolic links (`uv pip install --link-mode=symlink`) reads the package's own
+  guide, letter tables and time phrases as an ordinary install does.
+
 ## 1.0.0b2 - 2026-12-11
 
 - A search answers with what the forest states now. A superseded leaf, a `[superseded …]` Timeline line
