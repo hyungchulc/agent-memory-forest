@@ -17,15 +17,17 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_v1_find import held_in_thread  # noqa: E402
 from test_v1_move import moves, snapshot  # noqa: E402
 from v1_support import ForestTestCase  # noqa: E402
 
 from memory_forest import (  # noqa: E402
-    archive, levels, lint, maps, mcp, movelog, record, registry, retract, search, timeline, validate,
+    archive, embeddings, levels, lint, maps, mcp, movelog, record, registry, retract, search, timeline, validate,
 )
 from memory_forest.cli import forest_main  # noqa: E402
 from memory_forest.config import load_config  # noqa: E402
 from memory_forest.errors import MemoryForestError  # noqa: E402
+from memory_forest.locking import hold_lock  # noqa: E402
 from memory_forest.model import parse_page  # noqa: E402
 
 TODAY = "2042-06-01"
@@ -35,6 +37,7 @@ OLD = "04 stm/studio/kiln-two/first-limits.md"
 STUDIO_LTM = "02 ltm/studio_LTM.md"
 BOARD = "03 mtm/studio/kiln-two.md"
 OWNER_SAID = 'Juno said "that was never the limit"'
+BISQUE = "Bisque loads: 1,000 °C, unchanged."
 
 # A leaf a newer leaf replaced: the whole page is history. The cone is one no other page names.
 OLD_LEAF = f"""---
@@ -191,7 +194,7 @@ class RetractTests(HistoryTestCase):
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
         self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
         before = (self.root / SETTINGS).read_bytes()
-        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", reason=OWNER_SAID, today=TODAY)
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID, today=TODAY)
 
         self.assertEqual(result["result"], {"lines": f"{bisque}-{bisque}", "path": SETTINGS, "retracted": 1,
                                             "whole": False})
@@ -223,7 +226,7 @@ class RetractTests(HistoryTestCase):
 
     def test_a_new_index_does_not_bring_back_what_was_retracted(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
-        retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", reason=OWNER_SAID, today=TODAY)
+        retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID, today=TODAY)
         retract.execute(self.root, REPAIRS, reason=OWNER_SAID, today=TODAY)
         self.assertEqual(self.cli("index", "reset")[0], 0)
         search.build(self.root)
@@ -232,7 +235,8 @@ class RetractTests(HistoryTestCase):
 
     def test_the_lines_under_a_statement_go_with_it_as_one_record_line(self) -> None:
         glaze = self.line_of(SETTINGS, "- Glaze loads: cone 5")
-        result = retract.execute(self.root, SETTINGS, lines=f"{glaze}-{glaze}", reason=OWNER_SAID, today=TODAY)
+        result = retract.execute(self.root, SETTINGS, lines=f"{glaze}-{glaze}", expect="Glaze loads: cone 5",
+                                 reason=OWNER_SAID, today=TODAY)
         self.assertEqual(result["result"]["lines"], f"{glaze}-{glaze + 1}")
         self.assertEqual(result["result"]["retracted"], 1)
         text = (self.root / SETTINGS).read_text(encoding="utf-8")
@@ -244,9 +248,12 @@ class RetractTests(HistoryTestCase):
 
     def test_a_paragraph_and_every_line_of_a_section_go_without_leaving_a_gap(self) -> None:
         paragraph = self.line_of(SETTINGS, "The firing limits Juno has set")
-        retract.execute(self.root, SETTINGS, lines=f"{paragraph}-{paragraph}", reason=OWNER_SAID, today=TODAY)
+        retract.execute(self.root, SETTINGS, lines=f"{paragraph}-{paragraph}", expect="The firing limits Juno has set",
+                        reason=OWNER_SAID, today=TODAY)
         first = self.line_of(SETTINGS, "- [superseded 2042-05-14]")
-        result = retract.execute(self.root, SETTINGS, lines=f"{first}-{first + 1}", reason=OWNER_SAID, today=TODAY)
+        # Each expected text stands somewhere in the lines taken; spaces and line breaks do not count.
+        result = retract.execute(self.root, SETTINGS, lines=f"{first}-{first + 1}",
+                                 expect=["cone 6  (1,222 °C)", "cone 5 (1,196 °C)"], reason=OWNER_SAID, today=TODAY)
         self.assertEqual(result["result"]["retracted"], 2)
         text = (self.root / SETTINGS).read_text(encoding="utf-8")
         self.assertIn("# Kiln Two firing limits\n\n- Glaze loads: cone 5", text)
@@ -259,7 +266,8 @@ class RetractTests(HistoryTestCase):
     def test_lines_of_a_tree_page_are_retracted_too(self) -> None:
         line = self.line_of(STUDIO_LTM, "- Kiln Two is back in service")
         self.assertIn("Kiln Two is back in service", _texts(search.query(self.root, "May element fault")))
-        retract.execute(self.root, STUDIO_LTM, lines=f"{line}-{line}", reason=OWNER_SAID, today=TODAY)
+        retract.execute(self.root, STUDIO_LTM, lines=f"{line}-{line}", expect="Kiln Two is back in service",
+                        reason=OWNER_SAID, today=TODAY)
         after = search.query(self.root, "May element fault")
         self.assertNotIn("Kiln Two is back in service", _texts(after))
         self.assertNotIn("Kiln Two is back in service",
@@ -299,7 +307,7 @@ class RetractTests(HistoryTestCase):
 
     def test_a_timeline_leaves_out_a_removal_line(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
-        retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", reason=OWNER_SAID, today=TODAY)
+        retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID, today=TODAY)
         shown = _texts(timeline.subject(self.root, "kiln-two"))
         self.assertNotIn("Bisque loads", shown)
         # A superseded line is part of the course of things and stays, with its mark.
@@ -308,8 +316,8 @@ class RetractTests(HistoryTestCase):
     def test_a_dry_run_writes_nothing(self) -> None:
         before = snapshot(self.root)
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
-        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", reason=OWNER_SAID, today=TODAY,
-                                 dry_run=True)
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                 today=TODAY, dry_run=True)
         self.assertIs(result["written"], False)
         self.assertNotIn("indexed", result)
         self.assertEqual(result["changed"], [SETTINGS])
@@ -337,17 +345,20 @@ class RetractTests(HistoryTestCase):
         }
         for what, lines in cases.items():
             with self.subTest(what=what), self.assertRaises(MemoryForestError) as caught:
-                retract.execute(self.root, SETTINGS, lines=lines, reason=OWNER_SAID, today=TODAY)
+                retract.execute(self.root, SETTINGS, lines=lines, expect="Kiln", reason=OWNER_SAID, today=TODAY)
             self.assertEqual(caught.exception.code, "arguments_invalid", what)
+            self.assertNotIn("--expect", caught.exception.message, what)
         leaves = self.line_of(BOARD, "- `settings.md`")
         with self.assertRaises(MemoryForestError) as caught:
-            retract.execute(self.root, BOARD, lines=f"{leaves}-{leaves}", reason=OWNER_SAID, today=TODAY)
+            retract.execute(self.root, BOARD, lines=f"{leaves}-{leaves}", expect="settings.md", reason=OWNER_SAID,
+                            today=TODAY)
         self.assertEqual(caught.exception.code, "arguments_invalid")
+        self.assertNotIn("--expect", caught.exception.message)
         refused = {
-            "read_lines": dict(path=SETTINGS, lines="3"),
-            "read_lines_empty": dict(path=SETTINGS, lines=f"{len(text) + 5}-{len(text) + 9}"),
+            "read_lines": dict(path=SETTINGS, lines="3", expect="Kiln"),
+            "read_lines_empty": dict(path=SETTINGS, lines=f"{len(text) + 5}-{len(text) + 9}", expect="Kiln"),
             "page_missing": dict(path="04 stm/studio/kiln-two/no-such-leaf.md"),
-            "path_not_in_forest": dict(path="05 daily/2042-05-14.md", lines="3-3"),
+            "path_not_in_forest": dict(path="05 daily/2042-05-14.md", lines="3-3", expect="Kiln"),
             "not_a_leaf": dict(path=BOARD),
         }
         for code, arguments in refused.items():
@@ -356,9 +367,13 @@ class RetractTests(HistoryTestCase):
             self.assertEqual((caught.exception.code, caught.exception.next_step), (code, "fix"))
         blank = text.index("## Timeline")  # the empty line above the heading
         with self.assertRaises(MemoryForestError) as caught:
-            retract.execute(self.root, SETTINGS, lines=f"{blank}-{blank}", reason=OWNER_SAID, today=TODAY)
+            retract.execute(self.root, SETTINGS, lines=f"{blank}-{blank}", expect="Kiln", reason=OWNER_SAID,
+                            today=TODAY)
         self.assertEqual(caught.exception.code, "read_lines_empty")
         self.assertEqual(snapshot(self.root), before)
+        # None of these refusals touched the index: it still answers, and holds every page.
+        self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
+        self.assertEqual(search.status(self.root)["stale"], [])
 
     def test_a_leaf_is_retracted_once_and_a_superseded_leaf_is_left_alone(self) -> None:
         retract.execute(self.root, REPAIRS, reason=OWNER_SAID, today=TODAY)
@@ -383,28 +398,210 @@ class RetractTests(HistoryTestCase):
         self.assertEqual([(problem.code, problem.path) for problem in validate.check_structure(self.root)],
                          [("frontmatter_value_invalid", REPAIRS)])
 
-    def test_a_written_retraction_is_never_told_as_refused_when_the_index_is_busy(self) -> None:
+    def test_lines_are_retracted_only_when_they_say_what_was_expected(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
-        with mock.patch.object(search, "update_files", return_value={"busy": True, "reason": "index_busy"}):
-            result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", reason=OWNER_SAID, today=TODAY)
-        self.assertEqual((result["indexed"], result["reason"], result["next"]),
-                         (False, "index_busy", "forest index build"))
-        self.assertNotIn("Bisque loads", parse_page((self.root / SETTINGS).read_text(encoding="utf-8")).content_text())
-        with mock.patch.object(search, "update_files", side_effect=MemoryForestError("index_busy", "held")):
-            result = retract.execute(self.root, REPAIRS, reason=OWNER_SAID, today=TODAY)
-        self.assertEqual((result["indexed"], result["reason"]), (False, "index_busy"))
-        # The build the answer names brings the index up to the pages.
+        before = snapshot(self.root)
+        # Another text than the lines hold: nothing is retracted, and the refusal says which text was missing.
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=[BISQUE, "Glaze loads"],
+                            reason=OWNER_SAID, today=TODAY)
+        self.assertEqual((caught.exception.code, caught.exception.next_step), ("retract_lines_changed", "fix"))
+        self.assertEqual(caught.exception.details,
+                         {"expected": ["Glaze loads"], "lines": f"{bisque}-{bisque}", "path": SETTINGS})
+        # Line numbers alone are refused: a number says nothing of what stands there now.
+        for expect in (None, [], "", ["  ", ""]):
+            with self.subTest(expect=expect), self.assertRaises(MemoryForestError) as caught:
+                retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=expect, reason=OWNER_SAID,
+                                today=TODAY)
+            self.assertEqual((caught.exception.code, caught.exception.next_step), ("arguments_invalid", "fix"))
+            self.assertIn("--expect", caught.exception.message)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(moves(self.root), [])
+        self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
+        self.assertEqual(search.status(self.root)["stale"], [])
+
+    def test_a_page_edited_since_it_was_read_keeps_the_lines_that_moved_into_place(self) -> None:
+        # The caller read the page and saw the bisque line at this number.
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        # Then another writer added a line above it, so that number now names the line before.
+        page = self.root / SETTINGS
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            "- Glaze loads: cone 5 (1,196 °C)", "- Test tiles: cone 04, any load.\n- Glaze loads: cone 5 (1,196 °C)", 1),
+            encoding="utf-8")
         search.build(self.root)
+        edited = snapshot(self.root)
+        self.assertNotEqual(self.line_of(SETTINGS, "- Bisque loads: 1,000 °C"), bisque)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                            today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(snapshot(self.root), edited)
+        self.assertEqual(moves(self.root), [])
+        self.assertEqual(archive.listing(self.root, SETTINGS), [])
+        code, _out, err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--expect", BISQUE,
+                                   "--reason", OWNER_SAID)
+        self.assertEqual(code, 2)
+        self.assertIn("retract_lines_changed", err)
+        self.assertEqual(snapshot(self.root), edited)
+        # Read again, the line is named where it now stands and goes.
+        moved = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        result = retract.execute(self.root, SETTINGS, lines=f"{moved}-{moved}", expect=BISQUE, reason=OWNER_SAID,
+                                 today=TODAY)
+        self.assertEqual(result["result"]["lines"], f"{moved}-{moved}")
+        text = page.read_text(encoding="utf-8")
+        self.assertNotIn("Bisque loads", parse_page(text).content_text())
+        self.assertIn("- Test tiles: cone 04, any load.", text)
+        self.assertIn("ten firings or so", text)
+
+    def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
+        before = snapshot(self.root)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, REPAIRS, expect="Kiln Three repairs", reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(caught.exception.details, {"expected": ["Kiln Three repairs"], "path": REPAIRS})
+        self.assertEqual(snapshot(self.root), before)
+        result = retract.execute(self.root, REPAIRS, expect="Kiln Two repairs", reason=OWNER_SAID, today=TODAY)
+        self.assertIs(result["result"]["whole"], True)
+
+    def _indexing_fails_after_the_write(self) -> mock._patch:
+        """The index forgets as it does; the indexing that follows the write is refused as a busy file is."""
+        real = search._write_held
+
+        def write_held(root, paths, *, forget=frozenset(), **rest):
+            if forget:
+                return real(root, paths, forget=forget, **rest)
+            raise search.index_busy_error("The index file is in use by another program.", path=".forest/index.sqlite")
+
+        return mock.patch.object(search, "_write_held", side_effect=write_held)
+
+    def test_no_search_answers_from_the_page_as_it_stood_before_the_index_takes_it_in(self) -> None:
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        with self._indexing_fails_after_the_write():
+            lines = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                    today=TODAY)
+            leaf = retract.execute(self.root, REPAIRS, reason=OWNER_SAID, today=TODAY)
+        # A retraction that is written is never told as refused: the answer names what is left to do.
+        for result in (lines, leaf):
+            self.assertIs(result["written"], True)
+            self.assertEqual((result["indexed"], result["reason"], result["next"]),
+                             (False, "index_busy", "forest index build"))
+        self.assertNotIn("Bisque loads", parse_page((self.root / SETTINGS).read_text(encoding="utf-8")).content_text())
+
+        # Before any build, every door reads the index as the retraction left it: nothing of either page.
+        for history in (False, True):
+            with self.subTest(include_history=history):
+                found = search.query(self.root, "bisque loads unchanged", include_history=history)
+                self.assertNotIn("Bisque loads", _texts(found))
+                self.assertNotIn(SETTINGS, {path for path, _section in _sections(found)})
+                fault = search.query(self.root, "element fault E-1", include_history=history)
+                self.assertNotIn(REPAIRS, {path for path, _section in _sections(fault)})
+        failed, body = self.tool({"words": "bisque loads unchanged"})
+        self.assertEqual((failed, "Bisque loads" in _texts(body)), (False, False))
+        failed, body = self.tool({"words": "element fault E-1"})
+        self.assertFalse(failed)
+        self.assertNotIn(REPAIRS, {path for path, _section in _sections(body)})
+        code, out, _err = self.cli("search", "bisque loads unchanged")
+        self.assertEqual(code, 0)
+        self.assertNotIn("Bisque loads", out)
+        code, out, _err = self.cli("search", "element fault E-1", "--json")
+        self.assertEqual(code, 0)
+        self.assertNotIn(REPAIRS, {path for path, _section in _sections(json.loads(out))})
+        self.assertNotIn(SETTINGS, {path for path, _section in _sections(timeline.subject(self.root, "kiln-two"))})
+        # The pages the index does not hold are the ones `index status` lists, with the command for them.
+        status = search.status(self.root)
+        self.assertEqual((status["stale"], status["command"]), ([REPAIRS, SETTINGS], "forest index build"))
+
+        # The build the answer names brings the pages in as they now stand.
+        search.build(self.root)
+        self.assertEqual(search.status(self.root)["stale"], [])
         self.assertNotIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
         self.assertNotIn(REPAIRS, {path for path, _section in _sections(search.query(self.root, "element fault E-1"))})
+        history = search.query(self.root, "bisque loads unchanged", include_history=True)
+        self.assertIn((SETTINGS, "retracted"), {(path, section["status"]) for path, section in _sections(history)})
+        history = search.query(self.root, "element fault E-1", include_history=True)
+        self.assertEqual({section["status"] for path, section in _sections(history) if path == REPAIRS}, {"retracted"})
+
+    def test_with_the_index_lock_held_nothing_is_written(self) -> None:
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        before = snapshot(self.root)
+        with mock.patch.object(retract, "INDEX_WAIT_SECONDS", 0.0), \
+                held_in_thread(lambda: hold_lock(self.root, "index", wait_seconds=60, label="test")):
+            with self.assertRaises(MemoryForestError) as caught:
+                retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                today=TODAY)
+            code, _out, err = self.cli("retract", REPAIRS, "--reason", OWNER_SAID)
+        self.assertEqual((caught.exception.code, caught.exception.next_step), ("index_busy", "retry"))
+        self.assertIn("Nothing was written.", caught.exception.message)
+        self.assertEqual(code, 2)
+        self.assertIn("index_busy", err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(moves(self.root), [])
+        self.assertEqual(archive.listing(self.root, SETTINGS), [])
+        self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
+        # The same call goes through once the lock is free.
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                 today=TODAY)
+        self.assertIs(result["indexed"], True)
+
+    def test_when_the_index_cannot_forget_the_page_nothing_is_written(self) -> None:
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        before = snapshot(self.root)
+        refused = search.index_busy_error("The index file is in use by another program.", path=".forest/index.sqlite")
+        with mock.patch.object(search, "_write_held", side_effect=refused):
+            with self.assertRaises(MemoryForestError) as caught:
+                retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                today=TODAY)
+        self.assertEqual((caught.exception.code, caught.exception.next_step), ("index_busy", "retry"))
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(moves(self.root), [])
+        self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
+
+    def test_a_write_that_is_refused_leaves_the_index_holding_the_page(self) -> None:
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        before = snapshot(self.root)
+        real = retract.run
+        calls: list[bool] = []
+
+        def run(root, build, *, dry_run=False, **rest):
+            calls.append(dry_run)
+            if dry_run:
+                return real(root, build, dry_run=True, **rest)
+            # The index has forgotten the page by now, and the writer lock is held elsewhere.
+            self.assertEqual(search.status(self.root)["stale"], [SETTINGS])
+            raise MemoryForestError("lock_busy", "The forest writer lock is held.")
+
+        with mock.patch.object(retract, "run", side_effect=run):
+            with self.assertRaises(MemoryForestError) as caught:
+                retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                today=TODAY)
+        self.assertEqual(caught.exception.code, "lock_busy")
+        self.assertEqual(calls, [True, False])
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(search.status(self.root)["stale"], [])
+        self.assertIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
+
+    def test_a_forest_with_no_index_yet_is_retracted_from_and_built(self) -> None:
+        self.assertEqual(self.cli("index", "reset")[0], 0)
+        self.assertEqual(search.index_state(self.root), "missing")
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        result = retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE, reason=OWNER_SAID,
+                                 today=TODAY)
+        self.assertIs(result["indexed"], True)
+        self.assertEqual(search.index_state(self.root), "sound")
+        self.assertNotIn("Bisque loads", _texts(search.query(self.root, "bisque loads unchanged")))
 
     def test_the_command_retracts_and_says_what_it_did(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
-        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--reason", OWNER_SAID,
-                                   "--dry-run")
+        code, _out, err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--reason", OWNER_SAID)
+        self.assertEqual(code, 2)
+        self.assertIn("arguments_invalid", err)
+        self.assertIn("--expect", err)
+        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--expect", "Bisque loads",
+                                   "--expect", "unchanged.", "--reason", OWNER_SAID, "--dry-run")
         self.assertEqual(code, 0)
         self.assertIs(json.loads(out)["written"], False)
-        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--reason", OWNER_SAID)
+        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--expect", BISQUE,
+                                   "--reason", OWNER_SAID)
         self.assertEqual(code, 0)
         self.assertIn(f"retracted lines {bisque}-{bisque} of {SETTINGS}", out)
         self.assertIn(f"copy kept: {SETTINGS}", out)
@@ -419,3 +616,73 @@ class RetractTests(HistoryTestCase):
         self.assertIn(f"{SETTINGS}#update-record", self.cli("search", "bisque loads unchanged", "--include-history")[1])
         self.assertIn("[retracted]", self.cli("search", "bisque loads unchanged", "--include-history")[1])
         self.assertNotIn("[retracted]", self.cli("search", "bisque loads unchanged")[1])
+
+
+class _Limits:
+    """A deterministic provider: one axis for the old limit, one for the current one, one for the fault."""
+
+    name = "openai-compatible"
+    # Words no page of the forest holds, so only a vector can find anything.
+    OLD = "antecedent maximum"
+    NOW = "prevailing maximum"
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [self._one(text) for text in texts]
+
+    def _one(self, text: str) -> list[float]:
+        old = 1.0 if "1,222" in text or text == self.OLD else 0.0
+        now = 1.0 if "1,196" in text or text == self.NOW else 0.0
+        if "E-1" in text:
+            return [1.0, 0.0, 2.0]
+        return [old, now, 0.0 if old or now else 1.0]
+
+
+class VectorHistoryTests(HistoryTestCase):
+    """A vector ranks a statement by what it says now; what a page used to say ranks only its history."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        settings = self.root / "forest.toml"
+        settings.write_text(settings.read_text(encoding="utf-8").replace(
+            'provider = "none"', 'provider = "openai-compatible"'), encoding="utf-8")
+        embeddings.register(_Limits())
+        self.addCleanup(lambda: embeddings.unregister(_Limits.name))
+        search.build(self.root)
+
+    def _ranked(self, question: str, **kwargs: bool) -> list[tuple[str, list[str]]]:
+        found = search.query(self.root, question, **kwargs)
+        self.assertEqual(found["vectors"], "used")
+        return [(page["path"], page["why"]) for page in found["results"]]
+
+    def test_history_does_not_rank_a_current_statement(self) -> None:
+        # The old limit stands in a superseded Timeline line and in a record's `was "…"`, both in units
+        # whose current text says only the new limit. Nothing current is about the old limit but, a
+        # little, the repairs page: it alone is found, and the page that holds the history is not.
+        self.assertEqual(self._ranked(_Limits.OLD), [(REPAIRS, ["vector: 0.45"])])
+
+    def test_history_does_not_water_down_a_current_statement(self) -> None:
+        found = search.query(self.root, _Limits.NOW)
+        self.assertEqual(found["results"][0]["path"], SETTINGS)
+        whys = {section["address"]: section["why"] for path, section in _sections(found) if path == SETTINGS}
+        # The Timeline section's current line is scored alone: with its superseded line it scored 0.71.
+        self.assertEqual(whys[f"{SETTINGS}#timeline"], ["vector: 1.00"])
+        self.assertNotIn(f"{SETTINGS}#update-record", whys)
+        self.assertNotIn("1,222", _texts(found))
+
+    def test_history_is_ranked_by_its_own_text_when_it_is_asked_for(self) -> None:
+        ranked = self._ranked(_Limits.OLD, include_history=True)
+        self.assertEqual([path for path, _why in ranked], [SETTINGS, REPAIRS])
+        self.assertEqual(ranked[0][1], ["vector: 0.71"])
+        found = search.query(self.root, _Limits.OLD, include_history=True)
+        marked = {(section["address"], section["status"]) for path, section in _sections(found) if path == SETTINGS}
+        self.assertEqual(marked, {(f"{SETTINGS}#timeline", "superseded"), (f"{SETTINGS}#update-record", "superseded")})
+        self.assertTrue(all("1,222" in section["text"] for path, section in _sections(found) if path == SETTINGS))
+
+    def test_a_retracted_line_stops_ranking_its_page(self) -> None:
+        for opening, expect in (("- 2042-05-14 09:15 America/Halifax", "cone 5 (1,196 °C)"),
+                                ("- Glaze loads: cone 5", "Glaze loads: cone 5")):
+            line = self.line_of(SETTINGS, opening)
+            retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=expect, reason=OWNER_SAID, today=TODAY)
+        # Nothing the page says now is about the limit; its record still tells what it used to say.
+        self.assertNotIn(SETTINGS, [path for path, _why in self._ranked(_Limits.NOW)])
+        self.assertIn(SETTINGS, [path for path, _why in self._ranked(_Limits.NOW, include_history=True)])

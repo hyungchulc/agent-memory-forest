@@ -834,11 +834,13 @@ When the owner says that something a page states is wrong and is to be taken bac
 statement to put in its place, it is retracted. A retraction is made at the owner's word and by
 `forest retract` only:
 
-1. `forest retract PATH --lines A-B --reason '…'` takes those lines out of a page of the forest layers.
-   The page's earlier version goes to the archive first (reason `retraction`), and the page's
-   `## Update record` gets one line for each statement taken out, in the `removed "…"` form with the
-   owner's words (What a record line is, above). A record trim keeps such a line whatever its age, so a
-   later run does not add back what the owner took out.
+1. `forest retract PATH --lines A-B --expect '…' --reason '…'` takes those lines out of a page of the
+   forest layers. `--expect` gives words those lines hold, as a read shows them: a page that changed
+   since it was read has other lines at those numbers, and when the lines do not say the words nothing
+   is retracted. The page's earlier version goes to the archive first (reason `retraction`), and the
+   page's `## Update record` gets one line for each statement taken out, in the `removed "…"` form with
+   the owner's words (What a record line is, above). A record trim keeps such a line whatever its age,
+   so a later run does not add back what the owner took out.
 2. `forest retract PATH --reason '…'` retracts a leaf whole. The leaf stays where it is, with
    `status: retracted` in its frontmatter and a record line of that change that gives the owner's words.
    Nothing of it is deleted, and it names no successor.
@@ -851,6 +853,9 @@ statement to put in its place, it is retracted. A retraction is made at the owne
    page's own statement and is retracted by its own lines.
 7. What must not be restated anywhere is excluded, not retracted ("Do not record", below): a `removed`
    line quotes what it took out.
+8. No search answers from a page as it stood before a retraction. The search index forgets the page
+   before the page is written and takes it in again after; when it cannot forget the page, nothing is
+   retracted.
 
 ### Language and quoted words
 
@@ -1259,10 +1264,11 @@ named below is in the package; `docs/tools.md` gives each one's flags and answer
   the two share. **`forest lint`** checks the rules (section 8).
 - **`forest timeline`**, **`forest search`**, **`forest read`** and **`forest mcp`** find things (design,
   sections 9 and 10). A search leaves history out unless it is asked for (section 4, Changes).
-- **`forest retract PATH [--lines A-B] --reason '…'`** takes back what a page states, at the owner's word
-  (section 4, Retraction): lines of a page of the forest layers, or a leaf whole. It runs as one checked
-  plan under the writer lock, writes the move log, and brings the changed page into the search index. It
-  is the owner's command; no tool of `forest mcp` retracts.
+- **`forest retract PATH [--lines A-B --expect '…'] --reason '…'`** takes back what a page states, at the
+  owner's word (section 4, Retraction): lines of a page of the forest layers, or a leaf whole. It runs as
+  one checked plan under the writer lock and writes the move log. It holds the index lock around the
+  write, so the search index never answers from the page as it stood. It is the owner's command; no tool
+  of `forest mcp` retracts.
 - **The stages** of section 10 have no command of their own: they read the lanes, the daily record and the
   forest and write through the tools above (design, section 11). When a stage runs model work over many
   pages (rewrites, split plans, tags, board summaries), each result is checked by code before it is
@@ -1349,5 +1355,7 @@ words and the date.
 - **1.0.0 (unreleased), history and retraction.** Section 4 gains what a search leaves out unless history
   is asked for (a superseded or retracted leaf, a superseded Timeline line, the old value or the removed
   statement a record line quotes), the statuses an answer with history carries, and Retraction:
-  `forest retract`, `status: retracted` on a leaf, and the `removed "…"` record line with the owner's
-  words. Section 3 counts no day for a retracted leaf, and section 9 names the command.
+  `forest retract`, `status: retracted` on a leaf, the `removed "…"` record line with the owner's
+  words, the words a retraction by lines expects those lines to hold, and the index that forgets a page
+  before it is retracted from. Section 3 counts no day for a retracted leaf, and section 9 names the
+  command.

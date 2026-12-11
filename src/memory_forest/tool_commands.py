@@ -60,7 +60,8 @@ def cmd_move_plan(arguments: argparse.Namespace) -> int:
 
 def cmd_retract(arguments: argparse.Namespace) -> int:
     result = forest_retract.execute(forest_root(arguments), arguments.path, reason=arguments.reason,
-                                    lines=arguments.lines, dry_run=arguments.dry_run, lock=arguments.lock_token)
+                                    lines=arguments.lines, expect=arguments.expect, dry_run=arguments.dry_run,
+                                    lock=arguments.lock_token)
     if arguments.json or arguments.dry_run:
         _print_json({"ok": True, **result})
         return 0
@@ -73,7 +74,7 @@ def cmd_retract(arguments: argparse.Namespace) -> int:
     if result.get("indexed"):
         lines.append("  index: updated")
     else:
-        lines.append(f"  index: not updated ({result.get('reason')}); run `{result.get('next')}`")
+        lines.append(f"  index: holds nothing of the page ({result.get('reason')}); run `{result.get('next')}`")
     _print_lines(lines)
     return 0
 
@@ -237,10 +238,14 @@ TOOL_COMMANDS: list[ForestCommand] = [
                    arg("--lines", default=None, metavar="A-B",
                        help="the lines to take out, numbered as `forest read` shows them; without it a leaf is "
                             "retracted whole"),
+                   arg("--expect", action="append", default=[], metavar="TEXT",
+                       help="words those lines hold, as `forest read` shows them; needed with --lines and may "
+                            "be given more than once. When the lines do not say them, nothing is retracted"),
                    _DRY, _LOCK),
                   epilog="The page stays in the forest's history: lines taken out are kept in an archive copy and "
                          "quoted in the page's update record; a leaf retracted whole stays with `status: retracted`. "
-                         "A search returns what was retracted only with --include-history."),
+                         "A search returns what was retracted only with --include-history. The search index "
+                         "forgets the page before it is written, so no search answers from the page as it stood."),
     ForestCommand(("levels", "check"), cmd_levels_check, "List every level change that is due; exit 1 when one is.",
                   (arg("--subjects", nargs="+", default=None),)),
     ForestCommand(("levels", "apply"), cmd_levels_apply, "Carry out every level change that is due.",

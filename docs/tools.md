@@ -352,6 +352,11 @@ forest archive list --path "04 stm/bakery/ovens/deck-oven.md"
   forest layers. A line indented under a named line goes with it. The page as it stood goes to the archive
   first (reason `retraction`), and the page's `## Update record` gets one `removed "…"` line for each
   statement taken out, with the reason.
+- `--expect 'TEXT'` goes with `--lines` and is needed there: words those lines hold, as `forest read`
+  shows them (spaces and line breaks aside). It may be given more than once, and each text must stand in
+  the lines taken. A page that another writer changed since it was read has other lines at those numbers;
+  the lines are checked under the writer lock, and when they do not say the words the answer is
+  `retract_lines_changed` and nothing is retracted. Read the page again and name the lines as they stand.
 - Without `--lines` it retracts a leaf whole: the leaf stays where it is with `status: retracted` in its
   frontmatter and a record line of that change. Nothing of it is deleted.
 
@@ -362,9 +367,9 @@ the page has not moved, so `forest move resolve` still answers `current`). `--dr
 JSON and writes nothing.
 
 ```sh
-forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 \
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
   --reason 'Ilse said "that was the old oven, never this one"' --dry-run     # the plan, nothing written
-forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 \
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
   --reason 'Ilse said "that was the old oven, never this one"'
 # retracted lines 12-12 of 04 stm/bakery/ovens/deck-oven.md
 #   copy kept: 04 stm/bakery/ovens/deck-oven.md
@@ -376,15 +381,22 @@ forest retract "04 stm/bakery/deck-oven/repairs.md" --reason 'Ilse said "forget 
 #   index: updated
 ```
 
-The command brings the changed page into the search index before it returns, so the next search no longer
-answers with what was retracted. When the index is held by another program, the retraction is written all
-the same and the answer says `index: not updated`, with the build to run (`indexed: false`, `reason` and
-`next` in the JSON answer). A new index made from the pages leaves the retracted out the same way: the
-status and the record line are on the page, not in the index.
+No search answers from the page as it stood. A search does not look at a tree's pages, only at the index,
+so the command holds the index lock around the write: the index forgets the page, the page is written,
+and the page is indexed again. From the write on, a search finds the page as it now stands or does not
+find it. When the index lock is held elsewhere for longer than the command waits (10 seconds), or the
+index cannot forget the page, the answer is that refusal (`index_busy` with `next: retry` for a held
+lock) and nothing is written. When the page is written and the indexing after it fails, the retraction
+stands and is not told as refused: the answer says `index: holds nothing of the page`, with the command
+to run (`indexed: false`, `reason` and `next` in the JSON answer). Until that command has run, a search
+does not find the page at all, and `forest index status` lists it. A new index made from the pages leaves
+the retracted out the same way: the status and the record line are on the page, not in the index.
 
 What it refuses: a path outside the four forest layers (`path_not_in_forest`: a lane and a daily page keep
 their bytes); a page that is not there (`page_missing`); lines written other than `A-B` (`read_lines`),
-or outside the page or holding no text (`read_lines_empty`); a frontmatter line, a heading, the page's
+or outside the page or holding no text (`read_lines_empty`); `--lines` without `--expect`
+(`arguments_invalid`); lines that do not say what `--expect` gives (`retract_lines_changed`); a
+frontmatter line, a heading, the page's
 title, its `up:` link, a line of a list the tools keep (`## Leaves`, `## Pointers`, `## Branches`,
 `## Trees`, `## Agents`, `## Subjects`) and a line of an `## Update record` (`arguments_invalid`); a page
 that is not a leaf, without `--lines` (`not_a_leaf`); a leaf already retracted or superseded
@@ -685,7 +697,8 @@ forest index status
 A search brings changed lane files and daily pages into the index first. When a build already holds the
 lock, or the folder cannot be written, the JSON answer includes `stale` and the count of those files,
 and the search reads the index that is already published. A changed page of a tree is not counted in
-`stale`: `index status` lists the page, and a build brings it in.
+`stale`: `index status` lists the page, and a build brings it in. `forest retract` does not leave its
+page to the next build: the index forgets the page before it is written.
 
 What a query costs, after a build with nothing changed and no live SQLite sidecars: a search or a timeline read lists each folder of
 the daily pages and of the lanes once and adds nothing per daily page or turn, but it compiles the
@@ -700,7 +713,9 @@ these counts and `scripts/query_cost.py` prints them, with times.
 `forest search` tries registry names and aliases first. A subject named in the question brings its home
 and every leaf that names it in `about:`. Word matches come after that. A vector match is added only
 when `[embeddings] provider` is not `none` and a provider of that name has been registered in the
-process. This package registers none and never opens a network connection.
+process. This package registers none and never opens a network connection. A vector is made from what a
+section states now, so what it used to state neither raises nor lowers its rank; a section's history is
+ranked by a vector of its own, and only for a search that asks for history.
 
 A search answers with what the forest states now. A leaf with `status: superseded` or `status: retracted`,
 a `[superseded YYYY-MM-DD]` Timeline line with the lines under it, and a line of an `## Update record`
