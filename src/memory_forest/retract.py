@@ -320,6 +320,11 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
                     opening_marks=[line.number in openings for line in taken])
     plan.keep_copy(target, reason=ARCHIVE_REASON)
     gone = {(line.where, line.section, line.index) for line in taken}
+    # Blank lines inside a withdrawn statement are part of it. Keep separators
+    # between distinct statements so surrounding prose is not joined.
+    for statement in statements:
+        span = numbered[statement[0].number - 1:statement[-1].number]
+        gone.update((line.where, line.section, line.index) for line in span if line.blank)
     page.head = _without(page.head, {index for where, _section, index in gone if where == "head"})
     for number, section in enumerate(page.sections):
         section.lines = _without(
