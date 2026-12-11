@@ -4,6 +4,11 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+- Line retraction requires the complete selected text, including continuations, rather than the
+  fragments accepted by 1.0.0b2. Whitespace may be normalized and source list markers may be
+  omitted, but any marker, number, or other text supplied by the caller must match. Numbered
+  items stay separate after an earlier item is retracted or across an indented paragraph.
+
 ## 1.0.0b2 - 2026-12-11
 
 - A search answers with what the forest states now. A superseded leaf, a `[superseded …]` Timeline line
@@ -16,7 +21,7 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   the first search or build.
 - `forest retract PATH [--lines A-B --expect '…'] --reason '…'` takes back what a page states, at the
   owner's word. With `--lines` it takes the lines out, keeps the page as it stood in the archive and
-  writes a `removed "…"` record line with the owner's words; `--expect` gives the complete text of those statements, including continuations,
+  writes a `removed "…"` record line with the owner's words; `--expect` gives words those lines hold,
   and lines that no longer say them (`retract_lines_changed`) are left alone. Without `--lines` a leaf is
   retracted whole and stays in place with `status: retracted`. What was retracted leaves default
   searches and timelines, a new index made from the pages does not bring it back, and a retracted leaf
