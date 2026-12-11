@@ -596,6 +596,35 @@ class RetractTests(HistoryTestCase):
         for text in (f"{first} {continuation}", f"{second} - {child}", third):
             self.assertIn(f'removed "{text}"', page.read_text(encoding="utf-8"))
 
+    def test_an_ordered_list_remains_a_list_after_retracting_an_item(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        steps = "1. Load the kiln.\n2. Set the lid.\n3. Close the vent.\n4. Start the program.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(intro, f"{intro}\n{steps}", 1),
+                        encoding="utf-8")
+        search.build(self.root)
+        second = self.line_of(SETTINGS, "2. Set the lid")
+        retract.execute(self.root, SETTINGS, lines=f"{second}-{second}", expect="Set the lid.",
+                        reason=OWNER_SAID, today=TODAY)
+        third = self.line_of(SETTINGS, "3. Close the vent")
+        result = retract.execute(self.root, SETTINGS, lines=f"{third}-{third+1}",
+                                 expect=["Close the vent.", "Start the program."],
+                                 reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 2)
+        self.assertIn('removed "Close the vent."', page.read_text(encoding="utf-8"))
+
+    def test_ordered_list_stays_open_across_an_indented_paragraph(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        steps = "10. Start the kiln.\n\n    Check the gauge before continuing.\n20. Check the vent.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(intro, f"{intro}\n{steps}", 1),
+                        encoding="utf-8")
+        search.build(self.root)
+        second = self.line_of(SETTINGS, "20. Check the vent")
+        result = retract.execute(self.root, SETTINGS, lines=f"{second}-{second}", expect="Check the vent.",
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
+
     def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
         before = snapshot(self.root)
         with self.assertRaises(MemoryForestError) as caught:

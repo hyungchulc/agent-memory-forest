@@ -126,29 +126,35 @@ def _without_opening_mark(words: str) -> str:
 def _list_openings(lines: list[_Line]) -> set[int]:
     """Recognize ordered markers conservatively; a year in a wrapped sentence is text."""
     openings: set[int] = set()
-    # Keep the last ordered item at each indent through indented or lazy continuation.
-    ordered: dict[int, tuple[int, str]] = {}
+    ordered: dict[int, str] = {}
     previous: _Line | None = None
     for line in lines:
-        adjacent = (previous is not None and not previous.blank
-                    and (line.where, line.section) == (previous.where, previous.section))
-        if not adjacent or line.blank:
+        same_block = previous is not None and (line.where, line.section) == (previous.where, previous.section)
+        starts_block = not same_block or previous is None or previous.blank
+        if not same_block:
             ordered.clear()
+        if line.blank:
+            # A blank line may lead to another paragraph within the item.
+            previous = line
+            continue
         depth = line.indent
-        ordered = {indent: item for indent, item in ordered.items() if indent <= depth}
+        ordered = {indent: delimiter for indent, delimiter in ordered.items() if indent <= depth}
         marker = _LIST_MARK_RE.match(line.text)
         token = marker.group().strip() if marker else ""
         if token in ("-", "*", "+"):
             openings.add(line.number)
             ordered.pop(depth, None)
         elif token and token[0].isdigit() and len(token) <= 10:
-            # Inside a block, only a list start or a consecutive sibling is unambiguous.
             number, delimiter = int(token[:-1]), token[-1]
-            if not adjacent or number == 1 or ordered.get(depth) == (number - 1, delimiter):
+            # A retraction can leave a numbering gap. Same-indent items of the same
+            # kind remain siblings regardless of their number.
+            if starts_block or number == 1 or ordered.get(depth) == delimiter:
                 openings.add(line.number)
-                ordered[depth] = (number, delimiter)
-        # A non-opening line can be a lazy continuation. Blank lines or a section
-        # boundary reset the list; a dedent discards only deeper list contexts.
+                ordered[depth] = delimiter
+        elif starts_block:
+            # Unindented prose after a gap ends the list at that indent; an indented
+            # paragraph keeps the enclosing list active.
+            ordered.pop(depth, None)
         previous = line
     return openings
 
