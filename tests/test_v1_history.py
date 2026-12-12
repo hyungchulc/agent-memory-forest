@@ -93,6 +93,10 @@ class HistoryTestCase(ForestTestCase):
         lines = (self.root / path).read_text(encoding="utf-8").splitlines()
         return next(number for number, line in enumerate(lines, start=1) if line.startswith(opening))
 
+    def exact_lines(self, path: str, *numbers: int) -> list[str]:
+        lines = (self.root / path).read_text(encoding="utf-8").splitlines()
+        return [lines[number - 1] for number in numbers]
+
     def assert_forest_sound(self) -> None:
         self.assertEqual(registry.check(self.root), [])
         self.assertEqual(maps.check(self.root), [])
@@ -235,7 +239,7 @@ class RetractTests(HistoryTestCase):
 
     def test_the_lines_under_a_statement_go_with_it_as_one_record_line(self) -> None:
         glaze = self.line_of(SETTINGS, "- Glaze loads: cone 5")
-        result = retract.execute(self.root, SETTINGS, lines=f"{glaze}-{glaze}", expect="Glaze loads: cone 5",
+        result = retract.execute(self.root, SETTINGS, lines=f"{glaze}-{glaze}", expect=self.exact_lines(SETTINGS, glaze, glaze + 1),
                                  reason=OWNER_SAID, today=TODAY)
         self.assertEqual(result["result"]["lines"], f"{glaze}-{glaze + 1}")
         self.assertEqual(result["result"]["retracted"], 1)
@@ -248,12 +252,12 @@ class RetractTests(HistoryTestCase):
 
     def test_a_paragraph_and_every_line_of_a_section_go_without_leaving_a_gap(self) -> None:
         paragraph = self.line_of(SETTINGS, "The firing limits Juno has set")
-        retract.execute(self.root, SETTINGS, lines=f"{paragraph}-{paragraph}", expect="The firing limits Juno has set",
+        retract.execute(self.root, SETTINGS, lines=f"{paragraph}-{paragraph}", expect=self.exact_lines(SETTINGS, paragraph),
                         reason=OWNER_SAID, today=TODAY)
         first = self.line_of(SETTINGS, "- [superseded 2042-05-14]")
-        # Each expected text stands somewhere in the lines taken; spaces and line breaks do not count.
+        # Multiple complete statements can be supplied in order.
         result = retract.execute(self.root, SETTINGS, lines=f"{first}-{first + 1}",
-                                 expect=["cone 6  (1,222 °C)", "cone 5 (1,196 °C)"], reason=OWNER_SAID, today=TODAY)
+                                 expect=self.exact_lines(SETTINGS, first, first + 1), reason=OWNER_SAID, today=TODAY)
         self.assertEqual(result["result"]["retracted"], 2)
         text = (self.root / SETTINGS).read_text(encoding="utf-8")
         self.assertIn("# Kiln Two firing limits\n\n- Glaze loads: cone 5", text)
@@ -266,7 +270,7 @@ class RetractTests(HistoryTestCase):
     def test_lines_of_a_tree_page_are_retracted_too(self) -> None:
         line = self.line_of(STUDIO_LTM, "- Kiln Two is back in service")
         self.assertIn("Kiln Two is back in service", _texts(search.query(self.root, "May element fault")))
-        retract.execute(self.root, STUDIO_LTM, lines=f"{line}-{line}", expect="Kiln Two is back in service",
+        retract.execute(self.root, STUDIO_LTM, lines=f"{line}-{line}", expect=self.exact_lines(STUDIO_LTM, line),
                         reason=OWNER_SAID, today=TODAY)
         after = search.query(self.root, "May element fault")
         self.assertNotIn("Kiln Two is back in service", _texts(after))
@@ -407,7 +411,7 @@ class RetractTests(HistoryTestCase):
                             reason=OWNER_SAID, today=TODAY)
         self.assertEqual((caught.exception.code, caught.exception.next_step), ("retract_lines_changed", "fix"))
         self.assertEqual(caught.exception.details,
-                         {"expected": ["Glaze loads"], "lines": f"{bisque}-{bisque}", "path": SETTINGS})
+                         {"expected": [BISQUE, "Glaze loads"], "lines": f"{bisque}-{bisque}", "path": SETTINGS})
         # Line numbers alone are refused: a number says nothing of what stands there now.
         for expect in (None, [], "", ["  ", ""]):
             with self.subTest(expect=expect), self.assertRaises(MemoryForestError) as caught:
@@ -452,6 +456,174 @@ class RetractTests(HistoryTestCase):
         self.assertNotIn("Bisque loads", parse_page(text).content_text())
         self.assertIn("- Test tiles: cone 04, any load.", text)
         self.assertIn("ten firings or so", text)
+
+    def test_a_statement_that_gained_a_qualifier_is_not_retracted_using_its_old_text(self) -> None:
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        page = self.root / SETTINGS
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            BISQUE, BISQUE + " Only for test tiles.", 1), encoding="utf-8")
+        search.build(self.root)
+        before = snapshot(self.root)
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                with self.assertRaises(MemoryForestError) as caught:
+                    retract.execute(self.root, SETTINGS, lines=f"{bisque}-{bisque}", expect=BISQUE,
+                                    reason=OWNER_SAID, today=TODAY, dry_run=dry_run)
+                self.assertEqual(caught.exception.code, "retract_lines_changed")
+                self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(archive.listing(self.root, SETTINGS), [])
+        self.assertEqual(moves(self.root), [])
+
+    def test_a_wider_selected_span_needs_every_statement(self) -> None:
+        glaze = self.line_of(SETTINGS, "- Glaze loads: cone 5")
+        bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
+        before = snapshot(self.root)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{glaze}-{bisque}", expect=BISQUE,
+                            reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(moves(self.root), [])
+
+    def test_expected_prose_preserves_punctuation_inside_the_line(self) -> None:
+        prose = "In 2042. The plan used + and - in the note."
+        page = self.root / SETTINGS
+        original = "The firing limits Juno has set for Kiln Two.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            original, original + "\n" + prose + "\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, prose)
+        result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=prose,
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
+
+    def test_expected_nested_bullet_supports_read_text_and_repeated_flags(self) -> None:
+        page = self.root / SETTINGS
+        child = "Checked on the first load."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"- {BISQUE}\n  - {child}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, "- Bisque loads")
+        exact = self.exact_lines(SETTINGS, start, start + 1)
+        for text in (exact, "\n".join(exact), f"{BISQUE} {child}", f"{BISQUE} - {child}",
+                     [f"- {BISQUE}", child]):
+            with self.subTest(text=text):
+                result = retract.execute(self.root, SETTINGS, lines=f"{start}-{start}", expect=text,
+                                         reason=OWNER_SAID, today=TODAY, dry_run=True)
+                self.assertEqual(result["result"]["lines"], f"{start}-{start + 1}")
+        before = snapshot(self.root)
+        with self.assertRaises(MemoryForestError) as caught:
+            retract.execute(self.root, SETTINGS, lines=f"{start}-{start}", expect=BISQUE,
+                            reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(caught.exception.code, "retract_lines_changed")
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_expected_list_payload_can_start_with_a_number(self) -> None:
+        date = "2050. 3. 2. vent check completed."
+        page = self.root / SETTINGS
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            f"- {BISQUE}\n", f"- {BISQUE}\n- {date}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, "- 2050.")
+        for text in (date, f"- {date}"):
+            with self.subTest(text=text):
+                result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=text,
+                                         reason=OWNER_SAID, today=TODAY, dry_run=True)
+                self.assertEqual(result["result"]["retracted"], 1)
+
+    def test_expected_number_must_not_be_replaced_or_omitted_from_prose(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, second = "The element count was checked in", "2050. No change was needed."
+        item = "1. Raku uses a separate shelf."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n{first}\n{second}\n\n{item}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        line = self.line_of(SETTINGS, first)
+        raku = self.line_of(SETTINGS, item)
+        before = snapshot(self.root)
+        for lines, expected in (
+            (f"{line}-{line+1}", [first, "2051. No change was needed."]),
+            (f"{line}-{line+1}", [first, "No change was needed."]),
+            (f"{raku}-{raku}", "7. Raku uses a separate shelf."),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaises(MemoryForestError) as caught:
+                    retract.execute(self.root, SETTINGS, lines=lines, expect=expected, reason=OWNER_SAID, today=TODAY)
+                self.assertEqual(caught.exception.code, "retract_lines_changed")
+                self.assertEqual(snapshot(self.root), before)
+        result = retract.execute(self.root, SETTINGS, lines=f"{raku}-{raku}", expect="Raku uses a separate shelf.",
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
+        result = retract.execute(self.root, SETTINGS, lines=f"{line}-{line+1}", expect=[first, second],
+                                 reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 1)
+        self.assertIn(f"{first} {second}", page.read_text(encoding="utf-8"))
+
+    def test_ordered_list_continues_after_indented_text(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, continuation, second = "Dry the glaze.", "Keep the lid open.", "Close the kiln."
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n1. {first}\n   {continuation}\n2. {second}\n", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, f"1. {first}")
+        single = retract.execute(self.root, SETTINGS, lines=f"{start+2}-{start+2}", expect=second,
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(single["result"]["retracted"], 1)
+        whole = retract.execute(self.root, SETTINGS, lines=f"{start}-{start+2}",
+                                expect=[first, continuation, second], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(whole["result"]["retracted"], 2)
+        self.assertIn(f"{first} {continuation}", whole["records"][SETTINGS][0])
+        self.assertIn(second, whole["records"][SETTINGS][1])
+
+    def test_ordered_list_continues_after_lazy_text_and_a_nested_bullet(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        first, continuation = "Load the kiln and check", "the shelf posts."
+        second, child, third = "Close the lid.", "Listen for the latch.", "Start the program."
+        steps = f"1. {first}\n{continuation}\n2. {second}\n   - {child}\n3. {third}\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            intro, f"{intro}\n{steps}", 1), encoding="utf-8")
+        search.build(self.root)
+        start = self.line_of(SETTINGS, f"1. {first}")
+        plan = retract.execute(self.root, SETTINGS, lines=f"{start+2}-{start+2}", expect=[second, child],
+                               reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(plan["result"]["retracted"], 1)
+        result = retract.execute(self.root, SETTINGS, lines=f"{start}-{start+4}",
+                                 expect=[first, continuation, second, child, third], reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 3)
+        for text in (f"{first} {continuation}", f"{second} - {child}", third):
+            self.assertIn(f'removed "{text}"', page.read_text(encoding="utf-8"))
+
+    def test_an_ordered_list_remains_a_list_after_retracting_an_item(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        steps = "1. Load the kiln.\n2. Set the lid.\n3. Close the vent.\n4. Start the program.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(intro, f"{intro}\n{steps}", 1),
+                        encoding="utf-8")
+        search.build(self.root)
+        second = self.line_of(SETTINGS, "2. Set the lid")
+        retract.execute(self.root, SETTINGS, lines=f"{second}-{second}", expect="Set the lid.",
+                        reason=OWNER_SAID, today=TODAY)
+        third = self.line_of(SETTINGS, "3. Close the vent")
+        result = retract.execute(self.root, SETTINGS, lines=f"{third}-{third+1}",
+                                 expect=["Close the vent.", "Start the program."],
+                                 reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(result["result"]["retracted"], 2)
+        self.assertIn('removed "Close the vent."', page.read_text(encoding="utf-8"))
+
+    def test_ordered_list_stays_open_across_an_indented_paragraph(self) -> None:
+        page = self.root / SETTINGS
+        intro = "The firing limits Juno has set for Kiln Two.\n"
+        steps = "10. Start the kiln.\n\n    Check the gauge before continuing.\n20. Check the vent.\n"
+        page.write_text(page.read_text(encoding="utf-8").replace(intro, f"{intro}\n{steps}", 1),
+                        encoding="utf-8")
+        search.build(self.root)
+        second = self.line_of(SETTINGS, "20. Check the vent")
+        result = retract.execute(self.root, SETTINGS, lines=f"{second}-{second}", expect="Check the vent.",
+                                 reason=OWNER_SAID, today=TODAY, dry_run=True)
+        self.assertEqual(result["result"]["retracted"], 1)
 
     def test_a_whole_leaf_may_say_what_it_expects_too(self) -> None:
         before = snapshot(self.root)
@@ -596,7 +768,7 @@ class RetractTests(HistoryTestCase):
         self.assertEqual(code, 2)
         self.assertIn("arguments_invalid", err)
         self.assertIn("--expect", err)
-        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--expect", "Bisque loads",
+        code, out, _err = self.cli("retract", SETTINGS, "--lines", f"{bisque}-{bisque}", "--expect", "Bisque loads: 1,000 °C,",
                                    "--expect", "unchanged.", "--reason", OWNER_SAID, "--dry-run")
         self.assertEqual(code, 0)
         self.assertIs(json.loads(out)["written"], False)
@@ -679,10 +851,11 @@ class VectorHistoryTests(HistoryTestCase):
         self.assertTrue(all("1,222" in section["text"] for path, section in _sections(found) if path == SETTINGS))
 
     def test_a_retracted_line_stops_ranking_its_page(self) -> None:
-        for opening, expect in (("- 2042-05-14 09:15 America/Halifax", "cone 5 (1,196 °C)"),
-                                ("- Glaze loads: cone 5", "Glaze loads: cone 5")):
+        for opening, count in (("- 2042-05-14 09:15 America/Halifax", 1), ("- Glaze loads: cone 5", 2)):
             line = self.line_of(SETTINGS, opening)
-            retract.execute(self.root, SETTINGS, lines=f"{line}-{line}", expect=expect, reason=OWNER_SAID, today=TODAY)
+            retract.execute(self.root, SETTINGS, lines=f"{line}-{line}",
+                            expect=self.exact_lines(SETTINGS, *range(line, line + count)),
+                            reason=OWNER_SAID, today=TODAY)
         # Nothing the page says now is about the limit; its record still tells what it used to say.
         self.assertNotIn(SETTINGS, [path for path, _why in self._ranked(_Limits.NOW)])
         self.assertIn(SETTINGS, [path for path, _why in self._ranked(_Limits.NOW, include_history=True)])

@@ -239,8 +239,8 @@ TOOL_COMMANDS: list[ForestCommand] = [
                        help="the lines to take out, numbered as `forest read` shows them; without it a leaf is "
                             "retracted whole"),
                    arg("--expect", action="append", default=[], metavar="TEXT",
-                       help="words those lines hold, as `forest read` shows them; needed with --lines and may "
-                            "be given more than once. When the lines do not say them, nothing is retracted"),
+                       help="the complete selected text, including continuations, as `forest read` shows it; "
+                            "required with --lines, may be repeated in reading order"),
                    _DRY, _LOCK),
                   epilog="The page stays in the forest's history: lines taken out are kept in an archive copy and "
                          "quoted in the page's update record; a leaf retracted whole stays with `status: retracted`. "

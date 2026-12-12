@@ -4,6 +4,11 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+- Line retraction requires the complete selected text, including continuations, rather than the
+  fragments accepted by 1.0.0b2. Whitespace may be normalized and source list markers may be
+  omitted, but any marker, number, or other text supplied by the caller must match. Numbered
+  items stay separate after an earlier item is retracted or across an indented paragraph.
+
 ## 1.0.0b2 - 2026-12-11
 
 - A search answers with what the forest states now. A superseded leaf, a `[superseded …]` Timeline line

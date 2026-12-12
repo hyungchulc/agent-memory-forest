@@ -352,11 +352,11 @@ forest archive list --path "04 stm/bakery/ovens/deck-oven.md"
   forest layers. A line indented under a named line goes with it. The page as it stood goes to the archive
   first (reason `retraction`), and the page's `## Update record` gets one `removed "…"` line for each
   statement taken out, with the reason.
-- `--expect 'TEXT'` goes with `--lines` and is needed there: words those lines hold, as `forest read`
-  shows them (spaces and line breaks aside). It may be given more than once, and each text must stand in
-  the lines taken. A page that another writer changed since it was read has other lines at those numbers;
-  the lines are checked under the writer lock, and when they do not say the words the answer is
-  `retract_lines_changed` and nothing is retracted. Read the page again and name the lines as they stand.
+- `--expect 'TEXT'` is required with `--lines`. Give the complete selected text as `forest read` shows it,
+  including indented continuations. Repeat the flag in reading order for multiple lines or statements;
+  whitespace is normalized and actual opening list markers may be omitted, but markers or numbers you
+  include must match what was read. If the text does not exactly match under the writer lock, the answer is `retract_lines_changed` and nothing is retracted. Read the page
+  again and name the lines as they stand.
 - Without `--lines` it retracts a leaf whole: the leaf stays where it is with `status: retracted` in its
   frontmatter and a record line of that change. Nothing of it is deleted.
 
@@ -367,9 +367,9 @@ the page has not moved, so `forest move resolve` still answers `current`). `--dr
 JSON and writes nothing.
 
 ```sh
-forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "The deck oven uses a stone hearth." \
   --reason 'Ilse said "that was the old oven, never this one"' --dry-run     # the plan, nothing written
-forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "stone hearth" \
+forest retract "04 stm/bakery/ovens/deck-oven.md" --lines 12-12 --expect "The deck oven uses a stone hearth." \
   --reason 'Ilse said "that was the old oven, never this one"'
 # retracted lines 12-12 of 04 stm/bakery/ovens/deck-oven.md
 #   copy kept: 04 stm/bakery/ovens/deck-oven.md
@@ -395,7 +395,7 @@ the retracted out the same way: the status and the record line are on the page, 
 What it refuses: a path outside the four forest layers (`path_not_in_forest`: a lane and a daily page keep
 their bytes); a page that is not there (`page_missing`); lines written other than `A-B` (`read_lines`),
 or outside the page or holding no text (`read_lines_empty`); `--lines` without `--expect`
-(`arguments_invalid`); lines that do not say what `--expect` gives (`retract_lines_changed`); a
+(`arguments_invalid`); lines that do not exactly match what `--expect` gives (`retract_lines_changed`); a
 frontmatter line, a heading, the page's
 title, its `up:` link, a line of a list the tools keep (`## Leaves`, `## Pointers`, `## Branches`,
 `## Trees`, `## Agents`, `## Subjects`) and a line of an `## Update record` (`arguments_invalid`); a page
