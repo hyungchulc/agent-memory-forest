@@ -20,7 +20,7 @@ fait a un seul emplacement, fixé par des règles et non par la conversation ou 
 du code, pas un modèle, qui décide où une page doit se trouver et à quel moment un sujet (subject) a assez grandi
 pour avoir ses propres pages.
 
-**État :** version `1.0.0b2`, une bêta. La commande
+**État :** version `1.0.0b3`, une bêta. La commande
 `memory-forest` de la 0.3 reste installée à côté ([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -38,7 +38,7 @@ de fichiers Linux ; lisez d'abord le [guide WSL2](docs/wsl2.md). Le paquet est 
 bêta, installez-la donc avec une version figée, ou avec `--pre` :
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b2"
+python -m pip install "agent-memory-forest==1.0.0b3"
 # ou, sans figer la version :
 python -m pip install --pre agent-memory-forest
 ```
@@ -389,7 +389,7 @@ orchestrateur et deux bots, deux jours de pages quotidiennes et un couloir brut,
 
 ## État
 
-Agent Memory Forest est un logiciel en bêta. La version contenue dans cette arborescence est la 1.0.0b2.
+Agent Memory Forest est un logiciel en bêta. La version contenue dans cette arborescence est la 1.0.0b3.
 
 - **Rédigés :** le contrat, la conception, les guides des concepts et des agents, et une forêt synthétique
   fictive qui respecte le contrat.

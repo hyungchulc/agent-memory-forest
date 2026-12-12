@@ -2,7 +2,7 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
-## Unreleased
+## 1.0.0b3 - 2026-12-12
 
 - Corrections after a review of 1.0.0b2. Each one has a test that fails on that release.
 - Search and timelines: the indented lines of a `[superseded …]` Timeline item stay history when an empty
