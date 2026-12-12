@@ -909,7 +909,7 @@ class QuerySizeTests(ForestTestCase):
 
 # One digest of MASKING_VERSION and the sources a read runs. Raise the version when those sources change,
 # then replace this pin with the digest the failure prints.
-_MASKING_PIN = "2ef363c612d9568d36a0b8fea27136b808e1afcb1eae1cb71268b5d8ad79aa0f"
+_MASKING_PIN = "1b2f95ca335edb092ba3c95ce98b57d5916382df51e6cbd34d40cdb3210070ba"
 _MASKING_SOURCES = (
     ("numbers.py", "star_numbers: the code a read runs on a number"),
     ("credentials.py", "the sign-in rules, shown, and MASKING_VERSION"),

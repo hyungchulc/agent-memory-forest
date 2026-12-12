@@ -7,9 +7,11 @@ wikilink, and three readers that closed a fenced block at any fence line. Every 
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,6 +31,25 @@ PHONE_DIGITS = PHONE.replace(" ", "")  # the same made-up number with no spaces
 
 def shown(text: str) -> str:
     return credentials.shown(text, config=DEFAULT_CONFIG)
+
+
+class DateReads:
+    """The pattern of a date after a number, noting how far a search for it was allowed to read."""
+
+    def __init__(self, pattern: re.Pattern[str]) -> None:
+        self.pattern = pattern
+        self.calls = 0
+        self.furthest = 0
+
+    def match(self, text: str, pos: int = 0) -> re.Match[str] | None:
+        self.calls += 1
+        return self.pattern.match(text, pos)
+
+    def search(self, text: str, pos: int = 0, endpos: int | None = None) -> re.Match[str] | None:
+        self.calls += 1
+        last = len(text) if endpos is None else endpos
+        self.furthest = max(self.furthest, last - pos)
+        return self.pattern.search(text, pos, last)
 
 
 class PhoneBeforeADateTests(unittest.TestCase):
@@ -54,6 +75,18 @@ class PhoneBeforeADateTests(unittest.TestCase):
 
     def test_a_number_alone_is_starred_as_before(self) -> None:
         self.assertEqual(numbers.star_numbers(f"call {PHONE}", config=DEFAULT_CONFIG)[0], "call +64 ** *** 0199")
+
+    def test_a_long_number_is_read_for_a_date_no_further_than_its_own_end(self) -> None:
+        """A page of numbers too long to be phone numbers is not read to its end once for each of them."""
+        long_run = "+" + "1234567890" * 2
+        text = "".join(f"- ref {long_run}{count:04d} was logged\n" for count in range(40)) + f"{PHONE} 2051-03-02\n"
+        reads = DateReads(numbers._DATE_AFTER_RE)
+        with mock.patch.object(numbers, "_DATE_AFTER_RE", reads):
+            starred, kinds = numbers.star_numbers(text, config=DEFAULT_CONFIG)
+        self.assertEqual(dict(kinds).get("phone"), 1)
+        self.assertTrue(starred.endswith("+64 ** *** 0199 2051-03-02\n"), starred[-60:])
+        self.assertGreater(reads.calls, 0)
+        self.assertLessEqual(reads.furthest, 64)
 
 
 class RenameOfAnUnknownAgentTests(IntakeTestCase):
