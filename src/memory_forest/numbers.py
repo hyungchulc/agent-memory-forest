@@ -101,14 +101,17 @@ def _digits(text: str) -> str:
 
 
 def _date_after(text: str, start: int, end: int) -> re.Match[str] | None:
-    """The first date that begins inside ``text[start:end]`` after white space, or None. Only the spaces of
-    that stretch are tried, so a page of long numbers is not read to its end once for each of them."""
+    """The first date that begins inside ``text[start:end]`` after white space, or None. Only the first space
+    of each run of spaces in that stretch is tried, so neither a page of long numbers nor a long run of spaces
+    is read once for each of its characters."""
     at = text.find(" ", start, end)
     while at != -1:
         found = _DATE_AFTER_RE.match(text, at)
         if found is not None:
             return found
-        at = text.find(" ", at + 1, end)
+        while at < end and text[at] == " ":
+            at += 1
+        at = text.find(" ", at, end)
     return None
 
 
