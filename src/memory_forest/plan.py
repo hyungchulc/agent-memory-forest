@@ -49,6 +49,7 @@ from .model import (
     link_path,
     looks_like_forest_path,
     fence_step,
+    is_redaction_mark,
     parse_page,
     split_line_ending,
 )
@@ -62,6 +63,32 @@ BRANCHES_SECTION: Final[str] = "Branches"
 _H2_LINE_RE: Final[re.Pattern[str]] = re.compile(r"##[ \t]+(?P<text>.*?)[ \t]*")
 _FM_PATH_KEYS: Final[tuple[str, ...]] = ("superseded_by",)
 _HEADING_RE: Final[re.Pattern[str]] = re.compile(r"(?P<marks>#{1,6})[ \t]+(?P<text>.*)")
+# A wikilink that holds no other: neither its target nor its label opens a bracket.
+_INNERMOST_WIKILINK_RE: Final[re.Pattern[str]] = re.compile(
+    r"\[\[(?P<target>[^\[\]|\n]+)(?:\|(?P<label>[^\[\]\n]*))?\]\]"
+)
+
+
+def _unlinked(match: re.Match[str]) -> str:
+    """A wikilink as plain text: its label, when it has one of its own, and then its target as a code span.
+    A redaction mark in doubled brackets stays as it is."""
+    if is_redaction_mark(match["target"], match["label"]):
+        return match[0]
+    target = match["target"].strip().replace("`", "")
+    label = (match["label"] or "").strip()
+    if not label or label == target:
+        return f"`{target}`"
+    return f"{label} (`{target}`)"
+
+
+def without_wikilinks(line: str) -> str:
+    """``line`` with every wikilink written out as text, so that none is left to join two pages. A label may
+    hold a link of its own, so the innermost links are written out first and the line is read again until
+    it holds none."""
+    for pattern in (_INNERMOST_WIKILINK_RE, WIKILINK_RE):
+        while (plain := pattern.sub(_unlinked, line)) != line:
+            line = plain
+    return line
 
 
 def refuse(code: str, message: str, **details: Any) -> NoReturn:
@@ -658,9 +685,12 @@ class Plan:
 
     def record(self, path: str, line: str) -> None:
         """A record line for ``path``'s ``## Update record``, added when the plan finishes; a sign-in value in it
-        is replaced by ``[REDACTED]`` and a number written in full is starred (contract, section 4)."""
+        is replaced by ``[REDACTED]`` and a number written in full is starred (contract, section 4). A wikilink
+        in it, as a caller's reason may hold one, is written as its label and its target as a code span: a
+        wikilink joins a page to its parent only, and `forest check` reports any other."""
         from . import credentials, numbers
 
+        line = without_wikilinks(line)
         line = credentials.mask(line, config=self.config)
         self.records.setdefault(path, []).append(numbers.star_numbers(line, config=self.config)[0])
 

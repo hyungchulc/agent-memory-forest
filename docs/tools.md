@@ -74,7 +74,7 @@ A refused command exits 2 and prints its error code (for example `target_exists`
 
 | Command | What it does |
 | --- | --- |
-| `move leaf <source> <target> [--entity ID]` | moves one leaf to another name or into another branch folder |
+| `move leaf <source> <target> [--entity ID]` | moves one leaf to another name or into another branch folder; a leaf that lies in its subject's home is not moved out of it (`leaf_outside_home`) unless `--entity` gives it a subject that keeps its leaves at the target |
 | `move rename <id> [<new id>] [--name NAME]` | gives a subject a new id (its board, folder, leaves and every `entity:`/`about:` follow) or a new name (the old one becomes an alias) |
 | `move rename <tree>/<branch> <new name>` | renames a branch: its board and its folder |
 | `move promote <id>` | a leaf subject becomes a branch; a branch subject becomes a tree |
@@ -510,7 +510,8 @@ an excluded cursor alone. A tool's cursors are kept by tool and each names the a
 turns went to; a transcript whose cursor names another agent than the one now set is not read, and
 `status` counts those transcripts for each pair of names. `forest intake rename-agent OLD NEW` moves the
 lane and the id index and sets the name in each cursor, in an order that a second run completes after
-an interruption.
+an interruption. An `OLD` with no lane, no id index, no cursor and no rename left unfinished is refused
+(`intake_agent_unknown`).
 
 A hook runs the same command with `--hook` and the tool's JSON on stdin, and reads only that transcript.
 For `jsonl` the object names the file in `transcript_path`, inside the configured folder; an adapter
