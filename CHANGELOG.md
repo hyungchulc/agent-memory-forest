@@ -55,7 +55,8 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   a leaf out of its subject's home (`leaf_outside_home`) unless `--entity` gives the leaf a subject that
   keeps its leaves at the target; it had made the move and left `forest check` to report the leaf as
   misplaced. A leaf that lies outside its home already moves as before. A wikilink in a reason (`--why`) is
-  written into the page's update record as a code span, where it had left a link `forest check` reports.
+  written into the page's update record as its label followed by its target in a code span, where it had
+  left a link `forest check` reports.
   The lint and repeats line reader, the search index and line retraction close a fenced block as the page
   parser does, so a `~~~` line inside a backtick block, or a shorter fence inside a longer one, no longer
   turns the code after it into page text or a heading.
