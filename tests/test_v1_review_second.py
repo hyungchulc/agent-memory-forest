@@ -200,7 +200,31 @@ class WikilinkInAReasonTests(ForestTestCase):
 
     def test_the_record_line_gives_the_link_as_a_code_span_and_the_forest_checks(self) -> None:
         root, line = self.moved("tidied, see [[notes]] and [[03 mtm/studio/kiln-two|the board]]")
-        self.assertTrue(line.endswith("Why: tidied, see `notes` and `03 mtm/studio/kiln-two`."), line)
+        self.assertTrue(line.endswith("Why: tidied, see `notes` and the board (`03 mtm/studio/kiln-two`)."), line)
+        _, found = checks.run_checks(root, load_config(root))
+        self.assertEqual([(item.code, item.path) for item in found], [])
+
+    def test_the_words_of_a_label_stay_in_the_record_line(self) -> None:
+        """The label is often the explanation itself, so it is kept beside the target."""
+        root, line = self.moved("limited the scope, see [[notes|held until the baseline is signed off]]")
+        self.assertTrue(
+            line.endswith("Why: limited the scope, see held until the baseline is signed off (`notes`)."), line)
+        _, found = checks.run_checks(root, load_config(root))
+        self.assertEqual([(item.code, item.path) for item in found], [])
+
+    def test_a_label_that_repeats_its_target_or_is_empty_adds_nothing(self) -> None:
+        _root, line = self.moved("see [[notes|notes]] and [[plans|]]")
+        self.assertTrue(line.endswith("Why: see `notes` and `plans`."), line)
+
+    def test_a_link_inside_a_label_is_written_out_first_and_none_is_left(self) -> None:
+        root, line = self.moved("see [[notes|the page [[plans]] and the rest]]")
+        self.assertTrue(line.endswith("Why: see the page `plans` and the rest (`notes`)."), line)
+        _, found = checks.run_checks(root, load_config(root))
+        self.assertEqual([(item.code, item.path) for item in found], [])
+
+    def test_a_bracket_left_open_in_a_reason_cannot_make_a_link_of_what_is_written(self) -> None:
+        root, line = self.moved("see [[a [b|one]] and two]]")
+        self.assertNotRegex(line, r"\[\[[^\]]*\]\]")
         _, found = checks.run_checks(root, load_config(root))
         self.assertEqual([(item.code, item.path) for item in found], [])
 
