@@ -100,6 +100,18 @@ def _digits(text: str) -> str:
     return "".join(character for character in text if character.isdigit())
 
 
+def _date_after(text: str, start: int, end: int) -> re.Match[str] | None:
+    """The first date that begins inside ``text[start:end]`` after white space, or None. Only the spaces of
+    that stretch are tried, so a page of long numbers is not read to its end once for each of them."""
+    at = text.find(" ", start, end)
+    while at != -1:
+        found = _DATE_AFTER_RE.match(text, at)
+        if found is not None:
+            return found
+        at = text.find(" ", at + 1, end)
+    return None
+
+
 def star_middle(text: str, *, head: int = KEEP_HEAD, tail: int = KEEP_TAIL) -> str:
     """``text`` with every letter and digit starred except the first ``head`` and last ``tail``.
 
@@ -252,8 +264,8 @@ def find_numbers(text: str, *, config: Config) -> list[NumberSpan]:
         phone_candidates += [(found.start(), found.end(), 1, 99) for found in pattern.finditer(text)]
     for start, end, least, most in sorted(phone_candidates):
         written = text[start:end]
-        dated = _DATE_AFTER_RE.search(text, start) if len(_digits(written)) > most else None
-        if dated is not None and dated.start() < end:
+        dated = _date_after(text, start, end) if len(_digits(written)) > most else None
+        if dated is not None:
             # ``+64 21 555 0199 2051-03-02``: the date is no part of the number, and it stays as it is.
             end = dated.start()
             written = text[start:end]
