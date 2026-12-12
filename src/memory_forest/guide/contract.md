@@ -835,9 +835,9 @@ statement to put in its place, it is retracted. A retraction is made at the owne
 `forest retract` only:
 
 1. `forest retract PATH --lines A-B --expect '…' --reason '…'` takes those lines out of a page of the
-   forest layers. `--expect` gives words those lines hold, as a read shows them: a page that changed
-   since it was read has other lines at those numbers, and when the lines do not say the words nothing
-   is retracted. The page's earlier version goes to the archive first (reason `retraction`), and the
+   forest layers. `--expect` gives the complete text of the selected statements in order, including
+   indented continuations. It must still match when checked under the writer lock; a match to a mere
+   fragment or to only part of the selected span is not enough. The page's earlier version goes to the archive first (reason `retraction`), and the
    page's `## Update record` gets one line for each statement taken out, in the `removed "…"` form with
    the owner's words (What a record line is, above). A record trim keeps such a line whatever its age,
    so a later run does not add back what the owner took out.
