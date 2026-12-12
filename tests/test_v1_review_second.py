@@ -88,6 +88,16 @@ class PhoneBeforeADateTests(unittest.TestCase):
         self.assertGreater(reads.calls, 0)
         self.assertLessEqual(reads.furthest, 64)
 
+    def test_a_run_of_spaces_inside_a_long_number_is_tried_once(self) -> None:
+        for after, phones in (("7 end", 0), ("2051-03-02 end", 1)):
+            text = "ref +" + ("1234567890" * 2 if not phones else PHONE_DIGITS[1:]) + " " * 300 + after + "\n"
+            with self.subTest(text=text[:40] + after):
+                reads = DateReads(numbers._DATE_AFTER_RE)
+                with mock.patch.object(numbers, "_DATE_AFTER_RE", reads):
+                    _starred, kinds = numbers.star_numbers(text, config=DEFAULT_CONFIG)
+                self.assertEqual(dict(kinds).get("phone", 0), phones)
+                self.assertEqual(reads.calls, 1)
+
 
 class RenameOfAnUnknownAgentTests(IntakeTestCase):
     """The one lane of this forest is the lane of ``ses-kiln-1``'s agent; ``dawn-bot`` wrote nothing."""
