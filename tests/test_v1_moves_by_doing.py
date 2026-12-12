@@ -584,6 +584,8 @@ _add(FIX_ROWS, {
                       forest("move", "set", REPAIRS, "--kind", "event")),
     "not_a_leaf_path": Fix("synthetic", forest("move", "leaf", REPAIRS, "03 mtm/studio/repairs.md"),
                            forest("move", "leaf", REPAIRS, f"{KILN}/fixes.md")),
+    "leaf_outside_home": Fix("synthetic", forest("move", "leaf", REPAIRS, f"{SHOPS}/repairs.md"),
+                             forest("move", "leaf", REPAIRS, f"{KILN}/fixes.md")),
     "not_a_slug": Fix("synthetic", forest("move", "new-tree", "Herb Garden", "--description", "the herb beds"),
                       forest("move", "new-tree", "herb-garden", "--description", "the herb beds")),
     "page_is_home": Fix("synthetic", forest("move", "archive", f"{SHOPS}/cinderwell-supply.md", "--reason", "closed"),
@@ -1169,6 +1171,9 @@ _add(FIX_ROWS, {
     "intake_agent_invalid": Fix("find", forest("intake", "rename-agent", "Till Bot", "counter-bot"),
                                 forest("intake", "rename-agent", "till-bot", "counter-bot")),
     # The intake lock's file is there, as the first intake of a forest leaves it.
+    "intake_agent_unknown": Fix("find", forest("intake", "rename-agent", "dawn-bot", "counter-bot"),
+                                forest("intake", "rename-agent", "till-bot", "counter-bot"),
+                                files={".forest/locks/intake.lock": ""}),
     "intake_rename_exists": Fix("find", forest("intake", "rename-agent", "oven-bot", "till-bot"),
                                 forest("intake", "rename-agent", "oven-bot", "hearth-bot"),
                                 files={".forest/locks/intake.lock": ""}),

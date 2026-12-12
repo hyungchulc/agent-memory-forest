@@ -71,7 +71,7 @@ REDACTED: Final[str] = "[REDACTED]"
 # The version of what ``shown`` does to a text (this module's rules and ``numbers.star_numbers``). Raise it with
 # any change that can make a read show less than before: text kept masked under the old rules (the search
 # index) is then masked again.
-MASKING_VERSION: Final[str] = "5"
+MASKING_VERSION: Final[str] = "6"
 FIX_REASON: Final[str] = "credential-masking"
 MIN_BARE: Final[int] = 3
 MAX_BARE: Final[int] = 64

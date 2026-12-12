@@ -30,7 +30,7 @@ from . import layout, record, search
 from .credentials import shown
 from .errors import MemoryForestError
 from .locking import LockToken
-from .model import RECORD_SECTION, EntryLine, Page, RecordLine, UpLink, parse_page, split_line_ending
+from .model import RECORD_SECTION, EntryLine, Page, RecordLine, UpLink, fence_step, parse_page, split_line_ending
 from .plan import Plan, run, with_field
 
 OPERATION: Final[str] = "retract"
@@ -120,14 +120,14 @@ def _refuse_lines(message: str, target: str, lines: tuple[int, int]) -> NoReturn
 
 def _place_in_section(raws: Sequence[str], index: int) -> tuple[bool, str]:
     """Whether line ``index`` of a section stands in a fenced block, and the sub-heading it stands under."""
-    fenced, under = False, ""
+    fence: tuple[str, int] | None = None
+    under = ""
     for raw in raws[:index]:
         text = split_line_ending(raw)[0]
-        if text.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced and (found := _SUB_HEADING_RE.match(text)):
+        was, fence = fence, fence_step(text.lstrip(" \t"), fence)
+        if was is None and fence is None and (found := _SUB_HEADING_RE.match(text)):
             under = text[found.end():].strip()
-    return fenced, under
+    return fence is not None, under
 
 
 def _without_opening_mark(words: str) -> str:

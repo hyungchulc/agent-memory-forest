@@ -18,7 +18,7 @@ from . import layout, system
 from . import registry as forest_registry
 from .config import Config, load_config
 from .errors import MemoryForestError
-from .model import Page, parse_page, split_line_ending
+from .model import Page, fence_step, parse_page, split_line_ending
 from .safety import require_real_root
 
 
@@ -41,12 +41,11 @@ def body_line_numbers(page: Page, skip: tuple[str, ...] = ()) -> list[tuple[int,
     skipped = {name.casefold() for name in skip}
     number = 1 + (page.frontmatter.render().count("\n") if page.frontmatter else 0)
     found: list[tuple[int, str]] = []
-    fenced = False
+    fence: tuple[str, int] | None = None
     for raw in page.head:
         line = split_line_ending(raw)[0]
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced:
+        was, fence = fence, fence_step(line.lstrip(" \t"), fence)
+        if was is None and fence is None:
             found.append((number, line))
         number += 1
     for section in page.sections:
@@ -54,9 +53,8 @@ def body_line_numbers(page: Page, skip: tuple[str, ...] = ()) -> list[tuple[int,
         inside = section.heading.casefold() not in skipped
         for raw in section.lines:
             line = split_line_ending(raw)[0]
-            if line.lstrip().startswith(("```", "~~~")):
-                fenced = not fenced
-            elif inside and not fenced:
+            was, fence = fence, fence_step(line.lstrip(" \t"), fence)
+            if inside and was is None and fence is None:
                 found.append((number, line))
             number += 1
     return found

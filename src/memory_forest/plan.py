@@ -49,6 +49,7 @@ from .model import (
     link_path,
     looks_like_forest_path,
     fence_step,
+    is_redaction_mark,
     parse_page,
     split_line_ending,
 )
@@ -62,6 +63,13 @@ BRANCHES_SECTION: Final[str] = "Branches"
 _H2_LINE_RE: Final[re.Pattern[str]] = re.compile(r"##[ \t]+(?P<text>.*?)[ \t]*")
 _FM_PATH_KEYS: Final[tuple[str, ...]] = ("superseded_by",)
 _HEADING_RE: Final[re.Pattern[str]] = re.compile(r"(?P<marks>#{1,6})[ \t]+(?P<text>.*)")
+
+
+def _unlinked(match: re.Match[str]) -> str:
+    """A wikilink as the code span of its target; a redaction mark in doubled brackets stays as it is."""
+    if is_redaction_mark(match["target"], match["label"]):
+        return match[0]
+    return f"`{match['target'].strip().replace('`', '')}`"
 
 
 def refuse(code: str, message: str, **details: Any) -> NoReturn:
@@ -658,9 +666,12 @@ class Plan:
 
     def record(self, path: str, line: str) -> None:
         """A record line for ``path``'s ``## Update record``, added when the plan finishes; a sign-in value in it
-        is replaced by ``[REDACTED]`` and a number written in full is starred (contract, section 4)."""
+        is replaced by ``[REDACTED]`` and a number written in full is starred (contract, section 4). A wikilink
+        in it, as a caller's reason may hold one, is written as a code span: a wikilink joins a page to its
+        parent only, and `forest check` reports any other."""
         from . import credentials, numbers
 
+        line = WIKILINK_RE.sub(_unlinked, line)
         line = credentials.mask(line, config=self.config)
         self.records.setdefault(path, []).append(numbers.star_numbers(line, config=self.config)[0])
 

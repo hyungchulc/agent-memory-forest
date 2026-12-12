@@ -277,6 +277,30 @@ def _follow_collection(plan: Plan, ref: SubjectRef, tree: str, category: str, wh
 # ═══════════════════════════════ leaf ═══════════════════════════════
 
 
+def _keep_in_home(plan: Plan, src: str, dst: str, entity: str, taken: str | None) -> None:
+    """Refuse a move that takes a leaf from where its subject keeps its leaves to where `forest check` calls it misplaced.
+
+    A leaf that lies outside its subject's home already may go anywhere: the move is how it is brought
+    back, often as one step of a plan. A leaf subject's own home is not judged here.
+    """
+    from .audit import misplacement
+
+    def kept(subject: SubjectRef) -> dict[str, str]:
+        return {"id": subject.id, "level": subject.level, "home": subject.home, "type": subject.type,
+                "tree": subject.tree}
+
+    now = plan.find_subject(entity)
+    then = plan.find_subject(taken) if taken is not None else now
+    if now is None or then is None or misplacement(src, kept(now)):
+        return
+    if now.level == "leaf" and layout.normalize(now.home) == src:
+        return
+    outside = misplacement(dst, kept(then))
+    if outside:
+        refuse("leaf_outside_home", f"The leaf would be of `{then.id}`, and {outside}. Keep it there, or pass "
+               "`--entity` with a subject that keeps its leaves at the target.", path=dst, subject=then.id)
+
+
 def leaf(plan: Plan, source: str, target: str, *, entity: str | None = None) -> str:
     """Move one leaf to another branch or name; with ``entity`` it also takes another subject."""
     src = layout.normalize(source)
@@ -297,6 +321,7 @@ def leaf(plan: Plan, source: str, target: str, *, entity: str | None = None) -> 
     if entity is not None:
         _check_known_id(plan, entity, "--entity")
     before = plan.read(src)
+    _keep_in_home(plan, src, dst, field_of(before, "entity"), entity)
     why = plan.reason("the leaf belongs in another branch")
     plan.move_page(src, dst, operation="move", why=why, subject=entity or field_of(before, "entity") or None)
     if entity is not None and field_of(before, "entity") != entity:
