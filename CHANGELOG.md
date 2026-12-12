@@ -47,6 +47,11 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   change byte for byte.
 - An install whose files are symbolic links (`uv pip install --link-mode=symlink`) reads the package's own
   guide, letter tables and time phrases as an ordinary install does.
+- Line retraction requires the complete selected text, including continuations, rather than the
+  fragments accepted by 1.0.0b2. Whitespace may be normalized and source list markers may be
+  omitted, but any marker, number, or other text supplied by the caller must match. Numbered
+  items stay separate after an earlier item is retracted or across an indented paragraph. A list
+  item's own paragraphs after blank lines must be included in the confirmation and go with it.
 
 ## 1.0.0b2 - 2026-12-11
 
