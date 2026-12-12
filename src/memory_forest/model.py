@@ -393,7 +393,11 @@ class Frontmatter:
         return [] if found is None else found.as_list()
 
     def as_dict(self) -> dict[str, str | list[str]]:
-        return {item.key: item.value for item in self.fields}
+        """Every key with its value. Of a key written twice the first counts, as ``field`` and ``set`` read it."""
+        found: dict[str, str | list[str]] = {}
+        for item in self.fields:
+            found.setdefault(item.key, item.value)
+        return found
 
     def set(self, key: str, value: str | Iterable[str]) -> None:
         """Set a key, rewriting only its own lines; a new key goes last."""

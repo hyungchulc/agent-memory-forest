@@ -668,6 +668,10 @@ def rename_agent(root: str | os.PathLike[str], old: str, new: str) -> Result:
             if system.kind(source) is not None and system.kind(target) is not None:
                 raise MemoryForestError("intake_rename_exists", f"{new} already has a lane or ids of its own.",
                                         details={"agent": new})
+            if system.kind(source) is None and not _rename_known(root, old, new):
+                # Nothing is named ``old``: no lane, no id index, no cursor, and no rename of it left unfinished.
+                raise MemoryForestError("intake_agent_unknown", f"{old} has no lane, ids or cursors to rename.",
+                                        details={"agent": old})
             lane = source if system.kind(source) is not None else target
             body["ids"] = sorted(identifier for entry in system.listing(lane) if entry.kind == "file"
                                  and entry.name.endswith(".jsonl") for identifier in _ids_in(system.read_bytes(entry.path)))
@@ -688,6 +692,23 @@ def rename_agent(root: str | os.PathLike[str], old: str, new: str) -> Result:
     lines.extend(f"{name}: {state['state']}" + (f" ({state['reason']})" if state.get("reason") else "")
                  for name, state in body.get("derived", {}).items())
     return Result(tuple(lines), body)
+
+
+def _rename_known(root, old: str, new: str) -> bool:
+    """Whether an agent without a lane still has something a rename moves: a rename to ``new`` that stopped
+    after the lane had moved, an id index, or a cursor that names it."""
+    intent = layout.resolve(root, f"{INTAKE_DIR}/renames/{new}.json")
+    if system.kind(intent) == "file":
+        try:
+            pending = json.loads(system.read_bytes(intent))
+        except ValueError:
+            pending = None
+        if isinstance(pending, dict) and pending.get("old") == old and pending.get("new") == new:
+            return True
+    if system.kind(_id_dir(root, old)) is not None:
+        return True
+    return any(cursor.get("agent") == old
+               for adapter_name in _tool_names(root) for _path, cursor in _each_cursor(root, adapter_name))
 
 
 def _finish_rename(root, old: str, new: str) -> dict[str, Any]:

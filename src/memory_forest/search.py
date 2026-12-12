@@ -80,7 +80,7 @@ from .config import Config, load_config
 from .credentials import shown as show_text
 from .errors import storage_error, MemoryForestError, door_refusal
 from .locking import atomic_write, hold_lock
-from .model import RECORD_SECTION, RecordLine, TimelineLine, parse_page
+from .model import RECORD_SECTION, RecordLine, TimelineLine, fence_step, parse_page
 from .registry import COLLECTION_OWN_SECTIONS, about_ids, normalize_name
 from .safety import require_real_root
 from .scope import ALL_LANES, Scope, for_reader
@@ -116,7 +116,6 @@ VERIFY_INTERVAL = timedelta(hours=24)
 _STAGING_SUFFIX = ".building"
 _H2_RE = re.compile(r"##[ \t]+(?P<text>.+?)[ \t]*$")
 _BLOCK_RE = re.compile(r"<!--[ \t]*block:[ \t]*(\S+)[ \t]+(\S+)[ \t]*-->[ \t]*$")
-_FENCE_RE = re.compile(r"^[ \t]{0,3}```")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _TOKEN_STRIP = ".,;:!?\"'()[]{}"
 
@@ -2379,12 +2378,10 @@ def _page_zone(page: Any, config: Config) -> ZoneInfo:
 
 def _heading_lines(lines: list[str]) -> list[int]:
     found = []
-    fenced = False
+    fence: tuple[str, int] | None = None
     for index, line in enumerate(lines):
-        if _FENCE_RE.match(line):
-            fenced = not fenced
-            continue
-        if not fenced and _H2_RE.fullmatch(line):
+        was, fence = fence, fence_step(line, fence)
+        if was is None and fence is None and _H2_RE.fullmatch(line):
             found.append(index)
     return found
 
