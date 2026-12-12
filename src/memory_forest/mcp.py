@@ -64,6 +64,7 @@ agent was last seen, so a later doctor can prove the server was used.
 from __future__ import annotations
 
 import hmac
+import errno
 import json
 import os
 import re
@@ -297,7 +298,15 @@ def run(
         return 0
     host, port = parse_bind(http)
     token = ensure_token(safe)
-    server = _server((host, port), _handler(safe, reader or "", token, READ_TIMEOUT_SECONDS, group=group))
+    try:
+        server = _server((host, port), _handler(safe, reader or "", token, READ_TIMEOUT_SECONDS, group=group))
+    except OSError as exc:
+        # The address is taken or is no address of this machine: that is about --http, not about a folder.
+        raise MemoryForestError(
+            "mcp_bind",
+            "--http is PORT or HOST:PORT.",
+            details={"error": errno.errorcode.get(exc.errno or 0, exc.__class__.__name__), "http": http},
+        ) from exc
     bound = server.server_address
     sys.stderr.write(f"forest mcp: listening on {bound[0]}:{bound[1]}\n")
     try:
@@ -413,6 +422,9 @@ def parse_bind(value: str) -> tuple[str, int]:
             return host, _port(rest[1:])
         if ":" in text:
             host, port = text.rsplit(":", 1)
+            if not host:
+                # `:PORT` names no host. Every interface is written out, as 0.0.0.0, never arrived at by a typo.
+                raise ValueError
             return host, _port(port)
     except ValueError as exc:
         raise MemoryForestError("mcp_bind", "--http is PORT or HOST:PORT.") from exc
@@ -494,7 +506,9 @@ def read_message(stream: Any) -> Any:
             continue
         try:
             return json.loads(text)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
+            # Not only JSONDecodeError: a number of more digits than the interpreter converts is a plain
+            # ValueError, and a value nested deeper than the interpreter recurses is a RecursionError.
             return _PARSE
 
 
@@ -964,7 +978,7 @@ def _handler(
                 return
             try:
                 message = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except (ValueError, RecursionError):
                 broken = _unread_error(
                     -32700, "Parse error.", version, "http", omit_id=_http_error_omits_id(version)
                 )
@@ -1058,10 +1072,15 @@ def _origin_allowed(origin: str | None) -> bool:
     """Absent is a non-browser client. Present must be an HTTP loopback origin."""
     if origin is None:
         return True
-    parsed = urllib.parse.urlsplit(origin.strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    try:
+        parsed = urllib.parse.urlsplit(origin.strip())
+        hostname = parsed.hostname
+    except ValueError:
+        # An origin the library cannot split is not a loopback origin.
         return False
-    return _loopback_literal(parsed.hostname)
+    if parsed.scheme not in {"http", "https"} or not hostname:
+        return False
+    return _loopback_literal(hostname)
 
 
 def _loopback_literal(host: str) -> bool:
@@ -1076,7 +1095,7 @@ def _loopback_literal(host: str) -> bool:
         return False
     numbers: list[int] = []
     for part in parts:
-        if not part.isdigit():
+        if not (part.isascii() and part.isdigit()) or len(part) > 3:
             return False
         value = int(part)
         if value > 255:
@@ -1197,7 +1216,10 @@ def _valid_id(value: Any) -> bool:
     Every revision this server speaks says a request id is a string or an integer, and that it is never
     null. JSON ``1`` is an integer. JSON ``1.5`` and ``1.0`` are not.
     """
-    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+    if isinstance(value, str):
+        # The id is written back in the reply: a lone surrogate cannot be written as UTF-8.
+        return not any(0xD800 <= ord(character) <= 0xDFFF for character in value)
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _reply_error(message: Any, code: int, text: str, version: str | None, transport: str) -> dict[str, Any]:

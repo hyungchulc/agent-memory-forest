@@ -803,6 +803,7 @@ class Baseline:
 
 
 def write_baseline(path: str | os.PathLike[str], baseline: Baseline) -> None:
+    system.make_folders(Path(path).parent)
     atomic_write(Path(path), (json.dumps(baseline.as_dict(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"))
 
 

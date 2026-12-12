@@ -190,10 +190,12 @@ class Table:
 def tables() -> tuple[Table, ...]:
     """Every table of ``letters/``, by file name. A table that cannot be read is an error of the package."""
     found = []
-    for entry in sorted(system.listing(LETTERS_DIR), key=lambda item: item.name):
-        if entry.kind != "file" or not entry.name.endswith(".json"):
+    # The folder and its tables are files of the package: an installer may leave them as links to its
+    # own store, and a table left out without a word would make another id from the same name.
+    for entry in sorted(system.listing(system.real_path(LETTERS_DIR)), key=lambda item: item.name):
+        if entry.kind not in ("file", "link") or not entry.name.endswith(".json"):
             continue
-        data = json.loads(system.read_text(entry.path))
+        data = json.loads(system.read_text(system.real_path(entry.path)))
         found.append(Table(
             entry.name[: -len(".json")],
             str(data["script"]),

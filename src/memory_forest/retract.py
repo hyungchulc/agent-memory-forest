@@ -30,7 +30,7 @@ from . import layout, record, search
 from .credentials import shown
 from .errors import MemoryForestError
 from .locking import LockToken
-from .model import RECORD_SECTION, Page, RecordLine, UpLink, parse_page, split_line_ending
+from .model import RECORD_SECTION, EntryLine, Page, RecordLine, UpLink, parse_page, split_line_ending
 from .plan import Plan, run, with_field
 
 OPERATION: Final[str] = "retract"
@@ -41,6 +41,7 @@ INDEX_WAIT_SECONDS: Final[float] = 10.0
 # keeps it, never by a retraction.
 KEPT_SECTIONS: Final[frozenset[str]] = frozenset({"leaves", "pointers", "branches", "trees", "agents", "subjects"})
 _BUILD_COMMAND: Final[str] = "forest index build"
+_SUB_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"#{3,6}[ \t]+")
 _LIST_MARK_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])[ \t]+")
 
 
@@ -115,6 +116,18 @@ def _target(plan: Plan, path: str) -> str:
 
 def _refuse_lines(message: str, target: str, lines: tuple[int, int]) -> NoReturn:
     raise MemoryForestError("arguments_invalid", message, details={"lines": f"{lines[0]}-{lines[1]}", "path": target})
+
+
+def _place_in_section(raws: Sequence[str], index: int) -> tuple[bool, str]:
+    """Whether line ``index`` of a section stands in a fenced block, and the sub-heading it stands under."""
+    fenced, under = False, ""
+    for raw in raws[:index]:
+        text = split_line_ending(raw)[0]
+        if text.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and (found := _SUB_HEADING_RE.match(text)):
+            under = text[found.end():].strip()
+    return fenced, under
 
 
 def _without_opening_mark(words: str) -> str:
@@ -262,6 +275,7 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
             "Those lines hold no text.",
             details={"lines": f"{start}-{end}", "path": target},
         )
+    collection_page = layout.page_role(target) is layout.PageRole.COLLECTION_PAGE
     for line in chosen:
         if line.where == "frontmatter":
             _refuse_lines("Frontmatter is not retracted by its lines; a leaf is retracted whole without --lines.",
@@ -281,6 +295,14 @@ def _retract_lines(plan: Plan, target: str, lines: tuple[int, int], why: str, ex
                               target, lines)
             if UpLink.match(line.text) is not None:
                 _refuse_lines("A page's up link is not retracted.", target, lines)
+            fenced, under = _place_in_section(section.lines, line.index or 0)
+            if not fenced and _SUB_HEADING_RE.match(line.text):
+                _refuse_lines("A heading is not retracted; name the lines under it.", target, lines)
+            if not fenced and under.casefold() == RECORD_SECTION.casefold():
+                _refuse_lines("An update record is the page's history and is not retracted from.", target, lines)
+            if collection_page and EntryLine.match(line.text) is not None:
+                _refuse_lines("An entry's `- entry:` line is kept by the registry; a line of it changes with the "
+                              "entry it names.", target, lines)
     # A list item can contain an indented paragraph after a blank line. Only
     # cross the gap when the following text still reaches its content column.
     floor = min(line.indent for line in chosen if not line.blank)
@@ -402,6 +424,9 @@ def retract(
     """
     target = _target(plan, path)
     why = _owner_reason(plan, reason)
+    if lines is not None and not str(lines).strip():
+        # Only a call without lines retracts a leaf whole; an empty value is lines written other than A-B.
+        raise MemoryForestError("read_lines", "Lines are written A-B, for example 4-12.")
     span = search.parse_lines(lines)
     expected = _expected(expect, by_line=span is not None)
     if span is None:

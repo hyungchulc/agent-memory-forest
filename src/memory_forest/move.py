@@ -38,6 +38,7 @@ from .model import (
     RegistryLine,
     TimelineLine,
     UpLink,
+    code_spans,
     parse_page,
     split_line_ending,
 )
@@ -119,6 +120,16 @@ def _section_body(text: str, name: str) -> list[str]:
     return [split_line_ending(line)[0] for line in section.lines if line.strip()]
 
 
+def _pointers_by_hand(text: str) -> list[str]:
+    """The pages a board's ``## Pointers`` names that are no leaf: the lines written by hand (section 3, Pointers)."""
+    targets: list[str] = []
+    for line in _section_body(text, POINTERS):
+        target = next((span.text.strip() for span in code_spans(line) if layout.is_forest_path(span.text.strip())), None)
+        if target and target not in targets and layout.page_role(target) is not layout.PageRole.LEAF:
+            targets.append(target)
+    return targets
+
+
 def _lines(*parts: Iterable[str]) -> str:
     out: list[str] = []
     for part in parts:
@@ -155,7 +166,7 @@ def board_text(path: str, *, entity: str | None, title: str, about: Iterable[str
 
 
 def tree_page_text(tree: str, *, title: str, entity: str | None = None, agent: bool = False,
-                   bodies: Mapping[str, Iterable[str]] | None = None, pointers: Iterable[str] = ()) -> str:
+                   bodies: Mapping[str, Iterable[str]] | None = None) -> str:
     """A tree page: an area's (Scope, Patterns and rules, Current state, Branches) or an agent's (section 5)."""
     bodies = bodies or {}
     front = ["---", f"entity: {entity}", "---", ""] if entity else []
@@ -163,9 +174,6 @@ def tree_page_text(tree: str, *, title: str, entity: str | None = None, agent: b
     parts: list[list[str]] = [front, [f"# {title}", ""]]
     for name in sections:
         parts.append(_section_block(name, bodies.get(name, ())))
-    pointers = list(pointers)
-    if pointers:
-        parts.append(_section_block(POINTERS, pointers))
     parts.append(_section_block(LINKS_SECTION, _parent_link(layout.tree_page(tree))))
     return _lines(*parts)
 
@@ -583,17 +591,19 @@ def _promote_to_tree(plan: Plan, ref: SubjectRef, why: str) -> None:
     about = _section_body(board_before, "About")
     rules = _section_body(board_before, "Rules")
     state = _section_body(board_before, "Current state")
-    pointers = _section_body(board_before, POINTERS)
+    by_hand = _pointers_by_hand(board_before)
     if agent:
         bodies = {"Role": about, "Standing instructions": rules, "Current state": state}
     else:
         bodies = {"Scope": about, "Patterns and rules": rules, "Current state": state}
     plan.write(page, tree_page_text(subject_id, title=ref.name, entity=subject_id if agent else None, agent=agent,
-                                    bodies=bodies, pointers=pointers))
+                                    bodies=bodies))
     new_line = replace(ref.line, level="tree", home=page)
     plan.replace_subject(ref, None)
     plan.write(index, index_text(subject_id, [new_line.render()]))
-    plan.expect(f"board {board}", [*about, *rules, *state, *pointers], [page])
+    # A tree page holds no `## Pointers` (section 5). The board's leaf lines are made from `about:` and need no
+    # carrying; a pointer written by hand, to a board or a tree page, stays as a record line of the new page.
+    plan.expect(f"board {board}", [*about, *rules, *state], [page])
     for subtopic, paths in sorted(groups.items()):
         branch_board = layout.board(subject_id, subtopic)
         branch_folder = layout.leaf_folder(subject_id, subtopic)
@@ -616,17 +626,18 @@ def _promote_to_tree(plan: Plan, ref: SubjectRef, why: str) -> None:
     plan.remove_dir(folder)
     plan.make_dir(f"{layout.STM}/{subject_id}")
     plan.record_provenance(page, f"Lines came from the board `{board}`", why)
+    for target in by_hand:
+        plan.record_provenance(page, f"The board pointed by hand to `{target}`; a tree page holds no pointers", why)
     plan.record_provenance(ref.index, f"Registry line of `{subject_id}` went to `{index}`", why)
     old_page = layout.tree_page(old_tree)
     if plan.exists(old_page):
-        plan.update(old_page, add_items(plan.read(old_page), POINTERS, [f"- `{page}` — {ref.name}, now a tree of its own"],
-                                        before=(LINKS_SECTION, RECORD_SECTION)))
+        plan.record_provenance(old_page, f"The branch `{subject_id}` is now a tree of its own, `{page}`", why)
     if agent:
         role = first_prose(board_before, "About")
         if role:
             plan.hints[f"agent:{subject_id}"] = role
     else:
-        plan.hints[f"tree:{subject_id}"] = " ".join(about[:1]) or ref.name
+        plan.hints[f"tree:{subject_id}"] = first_prose(board_before, "About") or ref.name
     plan.touch(old_tree, subject_id)
     plan.root_lists = True
 
@@ -668,6 +679,15 @@ def merge_lines(plan: Plan, source: str, target: str, *, why: str) -> None:
     """
     src_text, dst_text = plan.read(source), plan.read(target)
     src, dst = parse_page(src_text), parse_page(dst_text)
+    if src.field("status") != dst.field("status"):
+        # Lines of a retracted or superseded leaf are history; merged into a current leaf they would be current
+        # again (and current lines merged into a retracted leaf would leave every search).
+        raise MemoryForestError(
+            "arguments_invalid",
+            "The two leaves differ in `status:`; a retracted or superseded leaf's lines are not merged into a "
+            "current leaf.",
+            details={"source": source, "target": target},
+        )
     entity = dst.field("entity")
     description = [split_line_ending(line)[0] for line in src.head
                    if line.strip() and not split_line_ending(line)[0].lstrip().startswith("# ")]
@@ -716,6 +736,18 @@ def merge_lines(plan: Plan, source: str, target: str, *, why: str) -> None:
     plan.record_provenance(target, f"Lines merged in from `{source}`", why)
 
 
+def _take_entity(plan: Plan, path: str, entity: str) -> None:
+    """Give a moved leaf its new ``entity:``; an ``about:`` that named that subject no longer names it."""
+    text = with_field(plan.read(path), "entity", entity)
+    page = parse_page(text)
+    if page.frontmatter is not None and "about" in page.frontmatter:
+        ids = registry.about_ids(page.frontmatter.get("about"))
+        if entity in ids:
+            rest = [item for item in ids if item != entity]
+            text = with_field(text, "about", ", ".join(rest) if rest else registry.ABOUT_NONE)
+    plan.update(path, text)
+
+
 def merge(plan: Plan, keep: str, drop: str) -> None:
     """Two subjects that are one: the lines of ``drop`` go to ``keep``, its names join ``keep``'s aliases."""
     if keep == drop:
@@ -748,7 +780,7 @@ def merge(plan: Plan, keep: str, drop: str) -> None:
             _leaf_name(plan, PurePosixPath(target).name)
             before = plan.read(path)
             plan.move_page(path, target, operation="merge", why=why, subject=keep)
-            plan.update(target, with_field(plan.read(target), "entity", keep))
+            _take_entity(plan, target, keep)
             plan.expect(f"leaf {path}", body_lines(before), [target])
     else:
         folder = layout.leaf_folder(kept.tree, keep)
@@ -761,7 +793,7 @@ def merge(plan: Plan, keep: str, drop: str) -> None:
             _leaf_name(plan, name)
             before = plan.read(path)
             plan.move_page(path, target, operation="merge", why=why, subject=keep)
-            plan.update(target, with_field(plan.read(target), "entity", keep))
+            _take_entity(plan, target, keep)
             plan.expect(f"leaf {path}", body_lines(before), [target])
         if dropped.level == "branch":
             old_board = dropped.home
@@ -1243,6 +1275,10 @@ def set_fields(plan: Plan, path: str, *, kind: str | None = None, about: str | N
         was, now = field_of(before, key), field_of(text, key)
         if was != now:
             plan.record_change(target, f"`{key}:`", was, now, why)
+    if field_of(before, "about") != field_of(text, "about"):
+        # A board's `## Pointers` is made from `about:`: the boards of the subjects named before and now follow.
+        named = {*registry.about_ids(field_of(before, "about")), *registry.about_ids(field_of(text, "about"))}
+        plan.touch(*(ref.tree for word in sorted(named) if (ref := plan.find_subject(word)) is not None))
     plan.update(target, text)
     _done(plan, f"set {target}")
 
@@ -1508,7 +1544,7 @@ def run_operations(plan: Plan, operations: Iterable[Mapping[str, Any]]) -> list[
         arguments = {key: value for key, value in item.items() if key != "op"}
         try:
             results.append(OPERATIONS[name](plan, **arguments))
-        except TypeError as exc:
+        except (TypeError, AttributeError) as exc:
             refuse("plan_file_invalid", "An operation's arguments do not fit it.", number=number, op=name,
                    reason=str(exc))
         except MemoryForestError as exc:

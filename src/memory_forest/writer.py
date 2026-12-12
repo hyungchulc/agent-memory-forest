@@ -726,7 +726,9 @@ def _cleanup_write_journal(journal: Path) -> None:
         r"(?:backup|stage|restore)-[0-9]{4}\.bin|"
         r"\.(?:(?:manifest|committed|rolled-back)\.json|"
         r"(?:backup|stage|restore)-[0-9]{4}\.bin)\.pending|"
-        r"index-[A-Za-z0-9_.-]+\.tmp"
+        # SQLite keeps `<file>-journal` beside the staged index while its transaction is open (and `-wal`,
+        # `-shm` in WAL mode); a killed writer leaves them with the staged file.
+        r"index-[A-Za-z0-9_.-]+\.tmp(?:-journal|-wal|-shm)?"
     )
     with os.scandir(journal) as iterator:
         entries = list(iterator)

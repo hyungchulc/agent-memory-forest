@@ -131,7 +131,13 @@ class JsonlAdapter:
         session = path.stem
         cwd = ""
         origin = "unknown"
-        for value in head_objects(path, limit=5):
+        try:
+            heads = head_objects(path, limit=5)
+        except OSError:
+            # A transcript this account cannot open is that transcript's failure, met when it is read: it
+            # does not stop the discovery of the others.
+            heads = []
+        for value in heads:
             if isinstance(value.get("session"), str) and value["session"]:
                 session = value["session"]
             if isinstance(value.get("cwd"), str):
