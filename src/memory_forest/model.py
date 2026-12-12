@@ -281,7 +281,7 @@ def immediate_parent_path(route: Route) -> str | None:
 _FM_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"---[ \t]*")
 _FM_KEY_RE: Final[re.Pattern[str]] = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(?P<value>.*?))?[ \t]*")
 _FM_ITEM_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]+-[ \t]+(?P<item>.*?)[ \t]*")
-_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]{0,3}(```|~~~)")
+_FENCE_LINE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]{0,3}(?P<marks>`{3,}|~{3,})(?P<info>.*)")
 _H1_RE: Final[re.Pattern[str]] = re.compile(r"#[ \t]+(?P<text>.*?)[ \t]*")
 _H2_RE: Final[re.Pattern[str]] = re.compile(r"##[ \t]+(?P<text>.*?)[ \t]*")
 _TOP_ITEM_RE: Final[re.Pattern[str]] = re.compile(r"[-*+][ \t]+\S")
@@ -296,6 +296,26 @@ _REDACTION_MARK_RE: Final[re.Pattern[str]] = re.compile(
 )
 _PAGE_PATH_PREFIXES: Final[tuple[str, ...]] = ("01 xltm", "02 ltm", "03 mtm", "04 stm", "05 daily", "06 istm")
 RECORD_SECTION: Final[str] = "Update record"
+
+
+def fence_step(bare: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    """The open fence after one line: ``None`` outside a fenced block, else its mark and length.
+
+    A fence opens with three or more backticks or tildes (a backtick fence's info string holds no backtick)
+    and closes only with a line of the same mark, at least as long, with nothing after it. A tilde line
+    inside a backtick fence, or a shorter fence inside a longer one, is the block's own text.
+    """
+    match = _FENCE_LINE_RE.fullmatch(bare)
+    if match is None:
+        return fence
+    marks, info = match["marks"], match["info"]
+    if fence is None:
+        if marks[0] == "`" and "`" in info:
+            return None
+        return marks[0], len(marks)
+    if marks[0] == fence[0] and len(marks) >= fence[1] and not info.strip():
+        return None
+    return fence
 
 
 class LineShapeError(ValueError):
@@ -471,13 +491,13 @@ class Section:
     def items(self) -> list[tuple[int, str]]:
         """(index into ``lines``, bare line) of each top-level list item outside fences."""
         found: list[tuple[int, str]] = []
-        fenced = False
+        fence: tuple[str, int] | None = None
         for index, raw in enumerate(self.lines):
             bare = _bare(raw)
-            if _FENCE_RE.match(bare):
-                fenced = not fenced
+            was, fence = fence, fence_step(bare, fence)
+            if was is not None or fence is not None:
                 continue
-            if not fenced and _TOP_ITEM_RE.match(bare):
+            if _TOP_ITEM_RE.match(bare):
                 found.append((index, bare))
         return found
 
@@ -627,12 +647,11 @@ def parse_page(text: str) -> Page:
             position = closing + 1
     head: list[str] = []
     sections: list[Section] = []
-    fenced = False
+    fence: tuple[str, int] | None = None
     for raw in lines[position:]:
         bare = _bare(raw)
-        if _FENCE_RE.match(bare):
-            fenced = not fenced
-        elif not fenced and _H2_RE.fullmatch(bare):
+        was, fence = fence, fence_step(bare, fence)
+        if was is None and fence is None and _H2_RE.fullmatch(bare):
             sections.append(Section(raw, []))
             continue
         (sections[-1].lines if sections else head).append(raw)

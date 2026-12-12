@@ -6,7 +6,10 @@ characters stay. A national identity number loses the trailing characters its
 format names. What makes a number one of these:
 
 - an IBAN: two letters, two check digits and up to 30 letters and digits whose
-  ISO 7064 mod-97 check holds, whatever the country letters;
+  ISO 7064 mod-97 check holds, whatever the country letters. Typed with a lower-case
+  letter it is one only after the word IBAN or an account word: the lower-case shape
+  is also the shape of a random id of hexadecimal digits, and one such id in some
+  1,700 passes the check;
 - a card number: 13 to 19 digits whose Luhn check digit holds, unless a
   reference word (``numbers.reference_words``: an order, a parcel, …) stands
   closer before it than any account word;
@@ -54,6 +57,8 @@ WORD_WINDOW: Final[int] = 32
 ACCOUNT_MIN_DIGITS: Final[int] = 8
 ACCOUNT_MAX_DIGITS: Final[int] = 34
 KINDS: Final[tuple[str, ...]] = ("account", "iban", "card", "identity", "phone")
+# The word that, with ``numbers.account_words``, lets a number typed in lower case be read as an IBAN.
+IBAN_WORDS: Final[tuple[str, ...]] = ("iban",)
 
 # What an address is: a scheme, ``://`` and what follows up to white space. ``url_spans`` finds exactly what
 # this pattern finds, in one pass: the pattern tried at every letter of a long word reads the rest of the word
@@ -62,10 +67,15 @@ _URL_RE: Final[re.Pattern[str]] = re.compile(r"[a-z][a-z0-9+.-]*://\S+", re.IGNO
 _SEPARATOR_RE: Final[re.Pattern[str]] = re.compile(r"://")
 _SPACE_RE: Final[re.Pattern[str]] = re.compile(r"\s")
 _IBAN_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?<![A-Za-z0-9*])[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9*])"
+    r"(?<![A-Za-z0-9*])[A-Za-z]{2}[0-9]{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?(?![A-Za-z0-9*])"
 )
 _PHONE_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w*+])\+\(?[0-9][0-9 ().-]*[0-9](?![\w*])")
-_RUN_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w*.,/:+-])[0-9]+(?:[ .-][0-9]+)*(?![\w*:])")
+# A colon or a comma beside a number shuts it out only where a digit stands on the colon's or comma's other
+# side (a time, an amount): ``card:4111…``, a row of a CSV file and ``… 1111: declined`` are numbers.
+_RUN_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?<![\w*./+-])(?<![0-9][:,])[0-9]+(?:[ .-][0-9]+)*(?![\w*])(?!:[0-9])"
+)
+_GROUP_RE: Final[re.Pattern[str]] = re.compile(r"[0-9]+")
 _DATE_RE: Final[re.Pattern[str]] = re.compile(r"[0-9]{4}[-./][0-9]{2}[-./][0-9]{2}")
 
 
@@ -243,8 +253,19 @@ def find_numbers(text: str, *, config: Config) -> list[NumberSpan]:
         add(start, end, None if _keep_whole(written, config) else "phone", star_middle(written))
 
     for found in _IBAN_RE.finditer(text):
-        if free(*found.span()) and iban_holds(found.group()):
-            add(*found.span(), "iban", star_middle(found.group()))
+        # The pattern is greedy: a word or a number after the IBAN (``BIC``, ``EUR``, a year) can be read as its
+        # last group. The check digits decide, so the trailing groups are given up one at a time.
+        written = found.group()
+        named = _closer(_nearest_word(text, found.start(), IBAN_WORDS + numbers.account_words),
+                        _nearest_word(text, found.start(), numbers.reference_words))
+        while written:
+            end = found.start() + len(written)
+            # In lower case the pattern also fits a turn's random id: there the word before it decides.
+            if (free(found.start(), end) and iban_holds(written.upper())
+                    and (named or written == written.upper())):
+                add(found.start(), end, "iban", star_middle(written))
+                break
+            written = written[: written.rfind(" ")] if " " in written else ""
 
     for form in numbers.identity_formats:
         for found in form.pattern().finditer(text):
@@ -266,6 +287,17 @@ def find_numbers(text: str, *, config: Config) -> list[NumberSpan]:
             add(start, end, "card", star_middle(written))
         elif ACCOUNT_MIN_DIGITS <= len(digits) <= ACCOUNT_MAX_DIGITS and _closer(account, reference):
             add(start, end, "account", star_middle(written))
+        elif reference is None or _closer(account, reference):
+            # A card number with another number after it (its expiry, a date, a count) or before it is one
+            # run to the pattern: look for the card among the run's leading and trailing groups.
+            groups = [group.span() for group in _GROUP_RE.finditer(written)]
+            cuts = [(groups[0][0], groups[last][1]) for last in range(len(groups) - 2, -1, -1)]
+            cuts += [(groups[first][0], groups[-1][1]) for first in range(1, len(groups))]
+            for left, right in cuts:
+                part = written[left:right]
+                if 13 <= len(_digits(part)) <= 19 and luhn_holds(_digits(part)) and not _DATE_RE.fullmatch(part):
+                    add(start + left, start + right, "card", star_middle(part))
+                    break
     return sorted(spans, key=lambda span: span.start)
 
 

@@ -38,7 +38,7 @@ from typing import Any, Final, NoReturn
 from . import archive, layout, movelog, names as name_rules, registry, system
 from .config import Config, load_config
 from .errors import MemoryForestError, raise_refusal
-from .locking import LockToken, atomic_write, writer_lock
+from .locking import LockToken, atomic_write, whole_lines_size, writer_lock
 from .model import (
     CODE_SPAN_RE,
     RECORD_SECTION,
@@ -48,6 +48,7 @@ from .model import (
     UpLink,
     link_path,
     looks_like_forest_path,
+    fence_step,
     parse_page,
     split_line_ending,
 )
@@ -58,7 +59,6 @@ ARCHIVED_MARK: Final[str] = " (archived)"
 LINKS_SECTION: Final[str] = "Links"
 SUBJECTS_SECTION: Final[str] = "Subjects"
 BRANCHES_SECTION: Final[str] = "Branches"
-_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]{0,3}(```|~~~)")
 _H2_LINE_RE: Final[re.Pattern[str]] = re.compile(r"##[ \t]+(?P<text>.*?)[ \t]*")
 _FM_PATH_KEYS: Final[tuple[str, ...]] = ("superseded_by",)
 _HEADING_RE: Final[re.Pattern[str]] = re.compile(r"(?P<marks>#{1,6})[ \t]+(?P<text>.*)")
@@ -227,12 +227,11 @@ def add_items(text: str, name: str, lines: Iterable[str], *, before: Iterable[st
 def shift_headings(lines: Iterable[str], by: int) -> list[str]:
     """Lines with every Markdown heading outside fences moved ``by`` levels (kept between 2 and 6)."""
     out: list[str] = []
-    fenced = False
+    fence: tuple[str, int] | None = None
     for raw in lines:
         bare, ending = split_line_ending(raw)
-        if _FENCE_RE.match(bare):
-            fenced = not fenced
-        elif not fenced:
+        was, fence = fence, fence_step(bare, fence)
+        if was is None and fence is None:
             heading = _HEADING_RE.fullmatch(bare)
             if heading is not None:
                 level = min(6, max(1, len(heading["marks"]) + by))
@@ -408,7 +407,7 @@ def iter_reference_lines(text: str) -> Iterator[tuple[int, str, str]]:
     """
     lines = text.splitlines(keepends=True)
     in_frontmatter = bool(lines) and split_line_ending(lines[0])[0].strip() == "---"
-    fenced = False
+    fence: tuple[str, int] | None = None
     in_record = False
     for index, raw in enumerate(lines):
         bare = split_line_ending(raw)[0]
@@ -420,11 +419,8 @@ def iter_reference_lines(text: str) -> Iterator[tuple[int, str, str]]:
             key = bare.split(":", 1)[0].strip()
             yield index, bare, "frontmatter" if index > 0 and key in _FM_PATH_KEYS else ""
             continue
-        if _FENCE_RE.match(bare):
-            fenced = not fenced
-            yield index, bare, ""
-            continue
-        if fenced:
+        was, fence = fence, fence_step(bare, fence)
+        if was is not None or fence is not None:
             yield index, bare, ""
             continue
         heading = _H2_LINE_RE.fullmatch(bare)
@@ -1127,12 +1123,12 @@ class Plan:
                 archive.store(self.root, item.path, item.data, reason=item.reason, successor=item.successor, lock=held)
             new_folders = self._folders_to_make(changed)
             standing = [folder for folder in self.removed_dirs if _is_folder(layout.resolve(self.root, folder))]
-            appends_before = {relative: _file_size(layout.state_path(self.root, relative))
+            appends_before = {relative: whole_lines_size(layout.state_path(self.root, relative))
                               for relative, lines in self.appends.items() if lines}
             journal.write(self.root, label=" ; ".join(self.operations) or "forest move",
                           before={path: self.before.get(path) for path in changed},
                           made_dirs=new_folders, removed_dirs=standing, appends=appends_before)
-            moves_before = _file_size(layout.moves_path(self.root))
+            moves_before = whole_lines_size(layout.moves_path(self.root))
             made: list[Path] = []
             written: list[str] = []
             try:
@@ -1229,14 +1225,9 @@ def _is_folder(path: Path) -> bool:
     return there is not None and there.kind == "folder"
 
 
-def _file_size(path: Path) -> int:
-    there = system.look_or_none(path)
-    return there.size if there is not None and there.kind == "file" else 0
-
-
 def _append_lines(path: Path, lines: Iterable[str]) -> None:
     """Lines appended durably to an append-only state file (made private when it is new)."""
-    system.append(path, "".join(f"{line}\n" for line in lines).encode("utf-8"))
+    system.append(path, "".join(f"{line}\n" for line in lines).encode("utf-8"), trim_torn=True)
 
 
 def _cut_file(path: Path, length: int) -> None:

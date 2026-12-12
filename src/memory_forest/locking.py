@@ -356,4 +356,18 @@ def append_lines(path: str | os.PathLike[str], lines: Iterable[str]) -> None:
     payload = "".join(line if line.endswith("\n") else line + "\n" for line in lines)
     if not payload:
         return
-    system.append(Path(path), payload.encode("utf-8"))
+    # A torn last line (what a crash inside an earlier append left) is cut first: a row appended onto it
+    # would be one line with it, which no reader can parse.
+    system.append(Path(path), payload.encode("utf-8"), trim_torn=True)
+
+
+def whole_lines_size(path: str | os.PathLike[str]) -> int:
+    """The byte length of an append-only file's whole lines; 0 when it is absent.
+
+    A torn last line is not counted, because the next append cuts it off before it writes. So a commit
+    that is rolled back cuts the file to this length, and nothing it appended is left.
+    """
+    there = system.look_or_none(Path(path))
+    if there is None or there.kind != "file" or not there.size:
+        return 0
+    return system.read_bytes(Path(path)).rfind(b"\n") + 1

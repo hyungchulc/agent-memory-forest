@@ -569,6 +569,10 @@ def demote(plan: Plan, subject_id: str) -> str:
     source = sources[0]
     text = plan.read(source)
     page = parse_page(text)
+    if page.field("status") in ("retracted", "superseded"):
+        # A collection entry has no status: folded in, what the leaf says would be current again.
+        refuse("demote_unsupported", "A retracted or superseded leaf is history and is not folded into a collection.",
+               subject=subject_id, path=source)
     if page.field("standing"):
         refuse("demote_standing", "A standing line keeps the subject a leaf whatever its days.", subject=subject_id)
     name = ref.name
@@ -632,6 +636,12 @@ def demote(plan: Plan, subject_id: str) -> str:
     plan.replace_subject(ref, None)
     expected = [line for line in body_lines(text) if not line.lstrip().startswith("# ")]
     expected = [line for line in expected if TimelineLine.match(line) is None and UpLink.match(line) is None]
+    # A free section with no line under it (every line of it was retracted) is not carried over.
+    bare = {split_line_ending(section.heading_line)[0] for section in page.sections
+            if not any(raw.strip() for raw in section.lines)
+            and not section.is_named(TIMELINE) and not section.is_named(LINKS_SECTION)
+            and not section.is_named(RECORD_SECTION)}
+    expected = [line for line in expected if line not in bare]
     plan.expect(f"leaf {source}", [*expected, *items], [target])
     plan.touch(tree)
     final = target

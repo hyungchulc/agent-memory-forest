@@ -50,7 +50,7 @@ from typing import Any, Final
 
 from . import layout, system
 from .locking import LockToken
-from .model import CODE_SPAN_RE, RECORD_SECTION, Page, ReferenceLine, parse_page, split_line_ending
+from .model import CODE_SPAN_RE, RECORD_SECTION, Page, ReferenceLine, fence_step, parse_page, split_line_ending
 from .plan import LINKS_SECTION, Plan, refuse, run
 from .view import body_line_numbers
 
@@ -243,6 +243,60 @@ def without_lines(text: str, numbers: Iterable[int]) -> str:
     return "".join(line for index, line in enumerate(lines) if index not in gone)
 
 
+def cut_statements(text: str, numbers: Iterable[int]) -> list[str]:
+    """What taking the given 1-based lines out of a page would cut in two; empty when nothing is.
+
+    The count compares line by line, and a statement can be written over more than one: a list item with
+    the lines that continue it, or a paragraph. Two leaves may then share its first line and end it in two
+    ways. Taking that one line out would leave the rest of the statement standing with no beginning, so a
+    line goes only when every line of its statement goes with it, and an item goes only with the items
+    nested under it.
+    """
+    lines = [split_line_ending(raw)[0] for raw in text.splitlines(keepends=True)]
+    gone = {number - 1 for number in numbers}
+    problems: list[str] = []
+    for start, end, item in _statements(lines):
+        taken = [index for index in range(start, end) if index in gone]
+        if not taken:
+            continue
+        if len(taken) != end - start:
+            kept = next(index for index in range(start, end) if index not in gone)
+            problems.append(f"a statement written over lines {start + 1} to {end} would be cut: line {kept + 1} stays")
+        elif item and end < len(lines) and end not in gone and lines[end].strip() \
+                and _indent(lines[end]) > _indent(lines[start]) and _BULLET_RE.match(lines[end]):
+            problems.append(f"the item of line {start + 1} would go and the item nested under it, line {end + 1}, stay")
+    return problems
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _statements(lines: list[str]) -> list[tuple[int, int, bool]]:
+    """(first index, index after the last, whether it is a list item) of each statement of a page's body: a
+    list item with the lines that continue it, or a run of lines that is one paragraph. Blank lines, headings,
+    the frontmatter and fenced blocks are no statement."""
+    found: list[tuple[int, int, bool]] = []
+    start: int | None = None
+    item = False
+    fence: tuple[str, int] | None = None
+    in_frontmatter = bool(lines) and lines[0].strip() == "---"
+    for index, line in enumerate(lines):
+        if in_frontmatter:
+            in_frontmatter = index == 0 or line.strip() != "---"
+            continue
+        was, fence = fence, fence_step(line, fence)
+        plain = was is None and fence is None and bool(line.strip()) and not line.lstrip().startswith("#")
+        if start is not None and (not plain or _BULLET_RE.match(line)):
+            found.append((start, index, item))
+            start = None
+        if plain and start is None:
+            start, item = index, _BULLET_RE.match(line) is not None
+    if start is not None:
+        found.append((start, len(lines), item))
+    return found
+
+
 def removal_proof(before: str, after: str, removed: Iterable[str]) -> list[str]:
     """What breaks the rule that ``after`` is ``before`` less whole lines, each a removed line, a heading or a
     blank line; empty when it holds."""
@@ -337,7 +391,10 @@ def _leaves_by_subject(plan: Plan) -> dict[str, list[str]]:
     for path in plan.pages():
         if layout.page_role(path) not in (layout.PageRole.LEAF, layout.PageRole.COLLECTION_PAGE):
             continue
-        entity = parse_page(plan.read(path)).field("entity").strip()
+        page = parse_page(plan.read(path))
+        if page.field("status") in ("retracted", "superseded"):
+            continue  # history: no line has its home there, and none is taken out of it
+        entity = page.field("entity").strip()
         if entity:
             found.setdefault(entity, []).append(path)
     return found
@@ -417,6 +474,12 @@ def _write(plan: Plan, subject: str, index: str | None, pages: Mapping[str, Page
         if problems:
             refuse("repeats_removal_unsafe", "A removal would change more than the repeated lines.", path=path,
                    problems=problems[:5])
+        cut = cut_statements(before, removed)
+        if cut:
+            refuse("repeats_removal_unsafe",
+                   "A repeated line is part of a statement written over several lines, and the rest of it would "
+                   "stay. Decide `both` for such a line, or make the statement one line first.",
+                   path=path, problems=cut[:5])
         by_home: dict[str, list[str]] = {}
         for _number, (line, home) in sorted(removed.items()):
             by_home.setdefault(home, []).append(line)

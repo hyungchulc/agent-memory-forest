@@ -341,7 +341,8 @@ def _write_settings(root: Path, config: Config, agent_id: str, stored: str, *, a
         data = system.read_bytes(path)
         marked = data.startswith(BOM)
         text = (data[len(BOM):] if marked else data).decode("utf-8")
-        updated = _patched(text, agent_id, stored, add_known=add_known, orchestrators=orchestrators)
+        updated = _patched(text, agent_id, stored, add_known=add_known, orchestrators=orchestrators,
+                           current=tuple(config.agents.orchestrators))
         parsed = parse_config(updated, source=config.source)
     except (system.Outcome, UnicodeError, ValueError, MemoryForestError) as exc:
         raise _unpatched(agent_id, edits) from exc
@@ -374,7 +375,8 @@ def _unpatched(agent_id: str, edits: list[dict[str, Any]]) -> MemoryForestError:
     )
 
 
-def _patched(text: str, agent_id: str, stored: str, *, add_known: bool, orchestrators: tuple[str, ...]) -> str:
+def _patched(text: str, agent_id: str, stored: str, *, add_known: bool, orchestrators: tuple[str, ...],
+             current: tuple[str, ...] | None = None) -> str:
     newline = groups._file_ending(text)
     rendered = f"orchestrators = {_toml_value(orchestrators)}"
     span = groups._table_span(text, "agents")
@@ -392,12 +394,52 @@ def _patched(text: str, agent_id: str, stored: str, *, add_known: bool, orchestr
             close = None if value_at is None or block[value_at] != "[" else groups._array_end(block, value_at)
             if value_at is None or close is None:
                 raise ValueError("orchestrators")
-            block = block[:value_at] + _toml_value(orchestrators) + block[close + 1:]
+            if current is not None and tuple(current) == tuple(orchestrators):
+                pass  # The list already says so: not a byte of it is touched.
+            elif _holds_comment(block[value_at + 1:close]):
+                if current is None or tuple(current) + (agent_id,) != tuple(orchestrators):
+                    # Taking an id out would rewrite a list that holds the owner's notes: the owner makes that edit.
+                    raise ValueError("orchestrators")
+                block = _with_item(block, value_at, close, _toml_value(agent_id))
+            else:
+                block = block[:value_at] + _toml_value(orchestrators) + block[close + 1:]
         text = text[:start] + block + text[end:]
     if add_known and groups._table_span(text, f"agents.known.{agent_id}") is None:
         table = f"[agents.known.{agent_id}]{newline}name = {_toml_value(stored)}"
         text += f"{newline}{table}{newline}" if text.endswith("\n") else f"{newline}{newline}{table}"
     return text
+
+
+def _holds_comment(body: str) -> bool:
+    """Whether an array's body holds a comment, outside any string."""
+    quote = ""
+    escape = False
+    for character in body:
+        if quote:
+            if escape:
+                escape = False
+            elif character == "\\" and quote == '"':
+                escape = True
+            elif character == quote:
+                quote = ""
+        elif character == "#":
+            return True
+        elif character in "\"'":
+            quote = character
+    return False
+
+
+def _with_item(block: str, value_at: int, end: int, token: str) -> str:
+    """One more item at the end of an array, every byte already there kept (as a group's members are extended)."""
+    body = block[value_at + 1:end]
+    last = groups._last_code(body)
+    line_start = block.rfind("\n", 0, end) + 1
+    if last in {"", ","} and not block[line_start:end].strip():
+        newline = groups._ending(block[:line_start])
+        return block[:line_start] + f"{groups._item_indent(body)}{token},{newline}" + block[line_start:]
+    if last in {"", ","}:
+        return block[:end] + (" " if last == "," else "") + token + block[end:]
+    return block[:end] + ", " + token + block[end:]
 
 
 # ─────────────────────────────── the records ───────────────────────────────
@@ -409,7 +451,8 @@ def record(root: Path, agent_id: str) -> dict[str, Any] | None:
         loaded = json.loads(system.read_text(layout.resolve(root, f"{SETUP_DIR}/{agent_id}.json")))
     except (system.Outcome, UnicodeError, ValueError):
         return None
-    return loaded if isinstance(loaded, dict) else None
+    # A record whose answers are not a table is one that cannot be read, as a record that is not a table is.
+    return loaded if isinstance(loaded, dict) and isinstance(loaded.get("answers"), dict) else None
 
 
 def display(name: str) -> str:
