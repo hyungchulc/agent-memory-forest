@@ -24,7 +24,7 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 - Masking: a card number written right after a colon or a comma, or beside other groups of digits, is
   starred; so are an IBAN followed by a short word and an IBAN typed in lower case after the word IBAN or
   an account word. A sign-in value under a quoted key (`"pin": "4821"`) and a PGP `PRIVATE KEY BLOCK` are
-  masked. The masking version is 5, so an index built under an earlier one is rebuilt. A transcript the
+  masked. The masking version is 6, so an index built under an earlier one is rebuilt. A transcript the
   account cannot read no longer stops the sweep of the others.
 - Structure: promoting a branch to a tree writes no `## Pointers` on a tree page, which `forest check`
   rejected; a pointer the board held by hand stays as a record line, and the tree's line on the root index
@@ -47,6 +47,18 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   change byte for byte.
 - An install whose files are symbolic links (`uv pip install --link-mode=symlink`) reads the package's own
   guide, letter tables and time phrases as an ordinary install does.
+- A second round of the same review. An international phone number with a date written after it
+  (`+64 21 555 0199 2051-03-02`) is starred and the date stays as it is. `forest intake rename-agent`
+  refuses an agent that has no lane, no id index and no cursor (`intake_agent_unknown`), where it had
+  answered `file_busy` or called the agent renamed. Of a frontmatter key a hand edit wrote twice the first
+  counts to the registry too, as it did to every other reader. `forest move leaf` refuses to take
+  a leaf out of its subject's home (`leaf_outside_home`) unless `--entity` gives the leaf a subject that
+  keeps its leaves at the target; it had made the move and left `forest check` to report the leaf as
+  misplaced. A leaf that lies outside its home already moves as before. A wikilink in a reason (`--why`) is
+  written into the page's update record as a code span, where it had left a link `forest check` reports.
+  The lint and repeats line reader, the search index and line retraction close a fenced block as the page
+  parser does, so a `~~~` line inside a backtick block, or a shorter fence inside a longer one, no longer
+  turns the code after it into page text or a heading.
 - Line retraction requires the complete selected text, including continuations, rather than the
   fragments accepted by 1.0.0b2. Whitespace may be normalized and source list markers may be
   omitted, but any marker, number, or other text supplied by the caller must match. Numbered

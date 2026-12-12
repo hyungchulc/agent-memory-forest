@@ -77,6 +77,10 @@ _RUN_RE: Final[re.Pattern[str]] = re.compile(
 )
 _GROUP_RE: Final[re.Pattern[str]] = re.compile(r"[0-9]+")
 _DATE_RE: Final[re.Pattern[str]] = re.compile(r"[0-9]{4}[-./][0-9]{2}[-./][0-9]{2}")
+# A date written after a phone number, with white space between them: the plus form reads on through its digits.
+_DATE_AFTER_RE: Final[re.Pattern[str]] = re.compile(
+    r"[ ]+[0-9]{4}([-./])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12][0-9]|3[01])(?![0-9])"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +252,11 @@ def find_numbers(text: str, *, config: Config) -> list[NumberSpan]:
         phone_candidates += [(found.start(), found.end(), 1, 99) for found in pattern.finditer(text)]
     for start, end, least, most in sorted(phone_candidates):
         written = text[start:end]
+        dated = _DATE_AFTER_RE.search(text, start) if len(_digits(written)) > most else None
+        if dated is not None and dated.start() < end:
+            # ``+64 21 555 0199 2051-03-02``: the date is no part of the number, and it stays as it is.
+            end = dated.start()
+            written = text[start:end]
         if not free(start, end) or "*" in written or not least <= len(_digits(written)) <= most:
             continue
         add(start, end, None if _keep_whole(written, config) else "phone", star_middle(written))
