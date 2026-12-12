@@ -20,7 +20,7 @@ Agent Memory Forest は、エージェントが学んだことを、手元のデ
 チャットやエージェントではなく、ルールによって決まります。ページをどこに置くか、あるサブジェクト
 （subject）が専用のページを持つほど育ったかどうかを決めるのは、モデルではなくコードです。
 
-**ステータス:** バージョン `1.0.0b2`。ベータ版です。
+**ステータス:** バージョン `1.0.0b3`。ベータ版です。
 0.3 の `memory-forest` コマンドも並んでインストールされたまま残ります
 （[アーカイブ](docs/archive-0.3/cli.md)）。
 
@@ -39,7 +39,7 @@ Python 3.11 以降と POSIX ファイルシステムが必要です。標準ラ�
 このリリースはベータ版なので、バージョンを指定するか、`--pre` を付けてインストールします。
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b2"
+python -m pip install "agent-memory-forest==1.0.0b3"
 # バージョンを指定しない場合：
 python -m pip install --pre agent-memory-forest
 ```
@@ -408,7 +408,7 @@ forest doctor --as kiln-bot                    # ターンが届き、MCP サー
 
 ## ステータス
 
-Agent Memory Forest はベータ版のソフトウェアです。このソースツリーのバージョンは 1.0.0b2 です。
+Agent Memory Forest はベータ版のソフトウェアです。このソースツリーのバージョンは 1.0.0b3 です。
 
 - **作成済み:** コントラクト、設計、コンセプトとエージェントのガイド、そしてコントラクトに
   従う架空の合成フォレスト。

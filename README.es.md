@@ -20,7 +20,7 @@ que deciden las reglas y no la conversación ni el agente que lo trajo, y es el 
 decide dónde va una página y cuándo una entidad (subject) ha crecido lo suficiente como para tener páginas
 propias.
 
-**Estado:** versión `1.0.0b2`, una beta. El comando
+**Estado:** versión `1.0.0b3`, una beta. El comando
 `memory-forest` de la 0.3 sigue instalado junto a ella ([archivo](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -38,7 +38,7 @@ lee primero la [guía de WSL2](docs/wsl2.md). El paquete está en PyPI. Esta ver
 instálalo con una versión fijada, o con `--pre`:
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b2"
+python -m pip install "agent-memory-forest==1.0.0b3"
 # o, sin fijar la versión:
 python -m pip install --pre agent-memory-forest
 ```
@@ -386,7 +386,7 @@ un orquestador y dos bots, dos días de páginas diarias y un carril en bruto, u
 
 ## Estado
 
-Agent Memory Forest es software beta. La versión de este árbol de código es la 1.0.0b2.
+Agent Memory Forest es software beta. La versión de este árbol de código es la 1.0.0b3.
 
 - **Escrito:** el contrato, el diseño, las guías de conceptos y de agentes, y un bosque sintético inventado
   que sigue el contrato.

@@ -36,7 +36,7 @@ jobs:
           python -c 'import sys, zipfile; names = set(zipfile.ZipFile(sys.argv[1]).namelist()); missing = [part for part in ("setup", "routine", "use", "contract") if f"memory_forest/guide/{part}.md" not in names]; assert not missing, f"the wheel lacks the guide files {missing}"' dist/*.whl
           python -m venv "$smoke_root/venv"
           "$smoke_root/venv/bin/python" -m pip install --no-index --no-deps dist/*.whl
-          "$smoke_root/venv/bin/python" -c 'import memory_forest; from importlib.metadata import version; assert memory_forest.__version__ == "1.0.0b2" == version("agent-memory-forest")'
+          "$smoke_root/venv/bin/python" -c 'import memory_forest; from importlib.metadata import version; assert memory_forest.__version__ == "1.0.0b3" == version("agent-memory-forest")'
           "$smoke_root/venv/bin/memory-forest" --version
           "$smoke_root/venv/bin/memory-forest" --help >/dev/null
           "$smoke_root/venv/bin/memory-forest" init "$smoke_root/forest" --example

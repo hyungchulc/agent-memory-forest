@@ -19,7 +19,7 @@ Markdown 页面，放在你自己磁盘上几个带编号的文件夹里。每�
 由规则决定，而不是由带来它的对话或 Agent 决定；页面该放在哪里、某个主题（subject）
 是否已经积累到足以拥有自己的页面，都由代码而不是模型来判断。
 
-**状态：** 版本 `1.0.0b2`，beta 版。0.3 版的 `memory-forest`
+**状态：** 版本 `1.0.0b3`，beta 版。0.3 版的 `memory-forest`
 命令仍与它并存安装（[归档](docs/archive-0.3/cli.md)）。
 
 > [!IMPORTANT]
@@ -34,7 +34,7 @@ Markdown 页面，放在你自己磁盘上几个带编号的文件夹里。每�
 [WSL2 指南](docs/wsl2.md)。本包已发布到 PyPI。当前版本是 beta，因此需要指定版本号，或加上 `--pre` 才能安装：
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b2"
+python -m pip install "agent-memory-forest==1.0.0b3"
 # 不指定版本时：
 python -m pip install --pre agent-memory-forest
 ```
@@ -355,7 +355,7 @@ forest doctor --as kiln-bot                    # 验证有轮次到达、MCP 服
 
 ## 状态
 
-Agent Memory Forest 是 beta 软件。此代码树中的版本是 1.0.0b2。
+Agent Memory Forest 是 beta 软件。此代码树中的版本是 1.0.0b3。
 
 - **已写成：** 契约、设计、概念与 Agent 两份指南，以及一个遵循契约的虚构合成森林。
 - **里程碑 1，骨架：** `forest` 结构命令（registry、move、levels、collections、带历史文件的 record、
