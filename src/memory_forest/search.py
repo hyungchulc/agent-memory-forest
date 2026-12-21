@@ -94,7 +94,8 @@ POINTER_FILENAME = derived.POINTER_FILENAME
 _INDEX_NAME = re.compile(r"index(?:-[0-9a-f]{16})?\.sqlite\Z")
 # 4: the metadata names the tables that held rows (``filled``), so an emptied table is damage.
 # 5: a unit keeps its page's status and successor. 6: a unit's current text is embedded apart from its history.
-SCHEMA = "6"
+# Version 7 rebuilds CJK grams using the same normalization as search queries.
+SCHEMA = "7"
 LOCK_NAME = "index"
 # When the masking changed, a query waits this long for another build before it refuses to answer.
 MASKING_WAIT_SECONDS = 60.0
@@ -2095,7 +2096,7 @@ def _cjk_grams(text: str) -> list[str]:
     """Unigrams and bigrams of each uninterrupted CJK run, so a short word is found inside a longer one."""
     found: list[str] = []
     seen: set[str] = set()
-    for run in _CJK_RUN.findall(text):
+    for run in _CJK_RUN.findall(normalize_name(text)):
         for index, character in enumerate(run):
             if character not in seen:
                 seen.add(character)
