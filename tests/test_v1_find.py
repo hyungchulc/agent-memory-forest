@@ -1186,6 +1186,62 @@ class ReviewPathTests(ForestTestCase):
             self.assertIn("deck-oven", below["result"]["content"][0]["text"])
             self.assertFalse(below["result"]["isError"])
 
+    def test_a_spaced_word_written_against_an_unspaced_script_is_found(self) -> None:
+        bodies = {
+            "hangul-after": "API를 고쳤다",
+            "kana-after": "APIを直した",
+            "han-around": "修复了API的问题",
+            "short-hangul": "어제 PR은 봤다",
+            "short-kana": "PRをレビューした",
+            "inside-latin": "a rapid sprint of the therapist",
+        }
+        for label, body in bodies.items():
+            path = self.root / f"04 stm/bakery/ovens/{label}-sample.md"
+            path.write_text(f"# Sample\n\n## Observation\n\n{body}\n", encoding="utf-8")
+
+        def samples(question: str) -> dict[str, list[dict]]:
+            code, output, error = _cli(self, ["search", question, "--as", "till-bot", "--json"])
+            self.assertEqual(code, 0, error)
+            found = {}
+            for hit in json.loads(output)["results"]:
+                name = hit["path"].rsplit("/", 1)[-1]
+                if name.endswith("-sample.md"):
+                    found[name[: -len("-sample.md")]] = hit["sections"]
+            return found
+
+        modes = (False, True) if search.trigram_available() else (False,)
+        for wanted in modes:
+            with mock.patch.object(search, "trigram_available", return_value=wanted):
+                self.assertEqual(_cli(self, ["index", "reset"])[0], 0)
+                self.assertEqual(_cli(self, ["index", "build"])[0], 0)
+                trigram = "trigram" in search.status(self.root)["tokenizer"]
+                self.assertEqual(trigram, wanted)
+                with self.subTest(trigram=trigram, question="API"):
+                    # A word of three letters is found anywhere in a run only by trigram; where the run
+                    # starts with it, the word index finds it too.
+                    found = samples("API")
+                    self.assertEqual(
+                        set(found),
+                        {"hangul-after", "kana-after"} | ({"han-around"} if trigram else set()),
+                    )
+                    self.assertEqual(found["hangul-after"][0]["text"], "## Observation\n\nAPI를 고쳤다")
+                    self.assertEqual(found["hangul-after"][0]["lines"], [3, 5])
+                with self.subTest(trigram=trigram, question="PR"):
+                    self.assertEqual(set(samples("PR")), {"short-hangul", "short-kana"})
+                with self.subTest(trigram=trigram, question="rapid"):
+                    self.assertEqual(set(samples("rapid")), {"inside-latin"})
+                with self.subTest(trigram=trigram, question="API를"):
+                    self.assertEqual(set(samples("API를")), {"hangul-after"})
+                with self.subTest(trigram=trigram, question="alias"):
+                    # A name is matched in a question the same way: the particle does not hide it.
+                    code, output, error = _cli(self, ["search", "Millstone은 언제 왔지", "--as", "till-bot", "--json"])
+                    self.assertEqual(code, 0, error)
+                    results = json.loads(output)["results"]
+                    self.assertTrue(results, "the question names a subject by its alias")
+                    first = results[0]
+                    self.assertEqual(first["path"], "04 stm/bakery/suppliers/millstone-flour.md")
+                    self.assertTrue(any(why.startswith("alias:") for why in first["why"]), first["why"])
+
     def test_a_line_uses_the_page_zone_and_a_forest_can_add_a_phrase_table(self) -> None:
         floor = self.root / "04 stm" / "bakery" / "ovens" / "floor.md"
         text = floor.read_text(encoding="utf-8").replace("timezone: UTC", "timezone: Pacific/Auckland")

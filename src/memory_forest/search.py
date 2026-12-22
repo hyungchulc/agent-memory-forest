@@ -33,8 +33,9 @@ three or more characters is findable inside unspaced text, and a unicode61
 index beside it finds spaced words of any length. A CJK character sequence of
 one or two characters is stored as grams, so it is found inside a longer word
 whether or not trigram is available. Where trigram is absent, longer unspaced
-text in those scripts is found the same way. ``index status`` says which
-tokenizer was built.
+text in those scripts is found the same way. A spaced word written against
+such a script, as ``API`` is in ``API를`` or ``APIを``, is a word of its own.
+``index status`` says which tokenizer was built.
 
 A search, a timeline read and a subject listing bring lane files and daily
 pages up to date first, by size and time. A file whose size and time are
@@ -3118,6 +3119,7 @@ def _add_word_hits(
                 if not query_text_fault(exc):
                     raise
     ids.update(_cjk_ids(connection, tokens))
+    ids.update(_run_start_ids(connection, tokens, trigram=_has_trigram(connection)))
     if not ids:
         return
     for row in _units_by_id(connection, ids):
@@ -3132,6 +3134,29 @@ def _add_word_hits(
                 continue
             _add_row(pages, unit, part, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope,
                      history=history)
+
+
+def _run_start_ids(connection: sqlite3.Connection, tokens: Sequence[str], *, trigram: bool) -> set[int]:
+    """Units where a spaced word starts a longer run, as ``api`` does in ``API를``.
+
+    The word index keeps ``api를`` as one word, so the word alone does not match it. Trigram finds a word of
+    three or more characters anywhere in a run, so only a shorter word is asked for here when trigram was
+    built. ``_token_in`` then decides whether the word ends where an unspaced script begins.
+    """
+    found: set[int] = set()
+    for token in tokens:
+        if (trigram and len(token) >= 3) or _CJK_RE.search(token) or _UNSPACED_RE.search(token):
+            continue
+        try:
+            for row in connection.execute(
+                "SELECT rowid FROM units_words WHERE units_words MATCH ?",
+                (_quote(token) + " *",),
+            ):
+                found.add(int(row[0]))
+        except sqlite3.OperationalError as exc:
+            if not query_text_fault(exc):
+                raise
+    return found
 
 
 def _units_by_id(connection: sqlite3.Connection, ids: Iterable[int]) -> list[sqlite3.Row]:
@@ -3365,9 +3390,15 @@ def _contains_name(question: str, name: str) -> bool:
             return False
         before = question[index - 1] if index else " "
         after = question[index + len(name)] if index + len(name) < len(question) else " "
-        if not before.isalnum() and not after.isalnum():
+        if _ends_a_word(before) and _ends_a_word(after):
             return True
         start = index + 1
+
+
+def _ends_a_word(neighbour: str) -> bool:
+    """Whether a spaced word may stand against ``neighbour``: no letter or digit, or a character of a script
+    written without spaces, which is how ``API를``, ``APIを`` and ``用API的`` are written."""
+    return not neighbour.isalnum() or bool(_CJK_RE.match(neighbour) or _UNSPACED_RE.match(neighbour))
 
 
 def _tokens(question: str) -> list[str]:
