@@ -3141,22 +3141,31 @@ def _run_start_ids(connection: sqlite3.Connection, tokens: Sequence[str], *, tri
 
     The word index keeps ``api를`` as one word, so the word alone does not match it. Trigram finds a word of
     three or more characters anywhere in a run, so only a shorter word is asked for here when trigram was
-    built. ``_token_in`` then decides whether the word ends where an unspaced script begins.
+    built. The index is asked for words that start with the token, which also brings every ``artificial``
+    for ``ar``: a row is kept only where its text is not plain ASCII and the token stands directly before a
+    character of an unspaced script. ``_token_in`` then decides what stands before the word.
     """
     found: set[int] = set()
     for token in tokens:
         if (trigram and len(token) >= 3) or _CJK_RE.search(token) or _UNSPACED_RE.search(token):
             continue
+        glued = re.compile(re.escape(token) + "(?:" + _CJK_RE.pattern + "|" + _UNSPACED_RE.pattern + ")")
         try:
-            for row in connection.execute(
-                "SELECT rowid FROM units_words WHERE units_words MATCH ?",
-                (_quote(token) + " *",),
+            for rowid, heading, text in connection.execute(
+                "SELECT rowid, heading, text FROM units_words"
+                " WHERE units_words MATCH ? AND (heading GLOB ? OR text GLOB ?)",
+                (_quote(token) + " *", _NOT_ASCII, _NOT_ASCII),
             ):
-                found.add(int(row[0]))
+                if glued.search(normalize_name(heading + "\n" + text)):
+                    found.add(int(rowid))
         except sqlite3.OperationalError as exc:
             if not query_text_fault(exc):
                 raise
     return found
+
+
+# GLOB compares code points: a heading or a text with any character past ASCII.
+_NOT_ASCII = "*[\u0080-\U0010ffff]*"
 
 
 def _units_by_id(connection: sqlite3.Connection, ids: Iterable[int]) -> list[sqlite3.Row]:
