@@ -1126,6 +1126,34 @@ class ReviewPathTests(ForestTestCase):
                     self.assertEqual(section["address"], f"{path}#observation")
                     self.assertEqual(section["lines"], [3, 5])
 
+    def test_fts_candidates_use_normalized_text_without_changing_excerpts(self) -> None:
+        samples = (
+            ("wide", "ｘｙｚ", "xyz"),
+            ("jamo", "ㅋㅋㅋ", "ㅋㅋㅋ"),
+            ("ligature", "ﬁlter", "filter"),
+        )
+        for label, body, _ in samples:
+            path = self.root / f"04 stm/bakery/ovens/{label}-sample.md"
+            path.write_text(f"# Sample\n\n## Observation\n\n{body}\n", encoding="utf-8")
+
+        modes = (False, True) if search.trigram_available() else (False,)
+        for trigram in modes:
+            with mock.patch.object(search, "trigram_available", return_value=trigram):
+                code, _, error = _cli(self, ["index", "build"])
+                self.assertEqual(code, 0, error)
+                for label, body, normal in samples:
+                    for query in {normal, body}:
+                        with self.subTest(trigram=trigram, query=query):
+                            code, output, error = _cli(self, ["search", query, "--as", "till-bot", "--json"])
+                            self.assertEqual(code, 0, error)
+                            results = json.loads(output)["results"]
+                            path = f"04 stm/bakery/ovens/{label}-sample.md"
+                            self.assertEqual([hit["path"] for hit in results], [path])
+                            section = results[0]["sections"][0]
+                            self.assertEqual(section["text"], f"## Observation\n\n{body}")
+                            self.assertEqual(section["address"], f"{path}#observation")
+                            self.assertEqual(section["lines"], [3, 5])
+
     def test_short_cjk_inside_an_unspaced_word_and_subject_order(self) -> None:
         one = _cli(self, ["search", "약", "--as", "till-bot", "--json"])
         self.assertIn("유약", one[1])
