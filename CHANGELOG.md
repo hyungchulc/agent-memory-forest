@@ -2,7 +2,7 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
-## Unreleased
+## 1.0.0b4 - 2026-12-22
 
 - Search finds equivalent spellings such as decomposed Hangul, full-width Latin letters and ligatures
   without changing the source or the displayed excerpt. The index schema is 7: the first writable
