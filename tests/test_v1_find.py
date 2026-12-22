@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import unittest
 
 import bounds  # installs a deadline for every unittest invocation
@@ -1100,6 +1101,58 @@ class ReviewPathTests(ForestTestCase):
         self.assertNotIn("tulip", shown[1])
         self.assertNotIn("100200300400", shown[1])
         self.assertIn("100", shown[1])
+
+    def test_short_hangul_search_preserves_composed_and_decomposed_excerpts(self) -> None:
+        bodies = {}
+        for form in ("NFC", "NFD"):
+            path = f"04 stm/bakery/ovens/{form.lower()}-note.md"
+            body = unicodedata.normalize(form, "회의에서")
+            bodies[path] = body
+            (self.root / path).write_text(f"# Sample {form}\n\n## Observation\n\n{body}\n", encoding="utf-8")
+        code, _, error = _cli(self, ["index", "build"])
+        self.assertEqual(code, 0, error)
+
+        for form in ("NFC", "NFD"):
+            with self.subTest(query_form=form):
+                query = unicodedata.normalize(form, "회의")
+                code, output, error = _cli(self, ["search", query, "--as", "till-bot", "--json"])
+                self.assertEqual(code, 0, error)
+                found = {hit["path"]: hit["sections"] for hit in json.loads(output)["results"]}
+                self.assertEqual(set(found), set(bodies))
+                for path, body in bodies.items():
+                    self.assertEqual(len(found[path]), 1)
+                    section = found[path][0]
+                    self.assertEqual(section["text"], f"## Observation\n\n{body}")
+                    self.assertEqual(section["address"], f"{path}#observation")
+                    self.assertEqual(section["lines"], [3, 5])
+
+    def test_fts_candidates_use_normalized_text_without_changing_excerpts(self) -> None:
+        samples = (
+            ("wide", "ｘｙｚ", "xyz"),
+            ("jamo", "ㅋㅋㅋ", "ㅋㅋㅋ"),
+            ("ligature", "ﬁlter", "filter"),
+        )
+        for label, body, _ in samples:
+            path = self.root / f"04 stm/bakery/ovens/{label}-sample.md"
+            path.write_text(f"# Sample\n\n## Observation\n\n{body}\n", encoding="utf-8")
+
+        modes = (False, True) if search.trigram_available() else (False,)
+        for trigram in modes:
+            with mock.patch.object(search, "trigram_available", return_value=trigram):
+                code, _, error = _cli(self, ["index", "build"])
+                self.assertEqual(code, 0, error)
+                for label, body, normal in samples:
+                    for query in {normal, body}:
+                        with self.subTest(trigram=trigram, query=query):
+                            code, output, error = _cli(self, ["search", query, "--as", "till-bot", "--json"])
+                            self.assertEqual(code, 0, error)
+                            results = json.loads(output)["results"]
+                            path = f"04 stm/bakery/ovens/{label}-sample.md"
+                            self.assertEqual([hit["path"] for hit in results], [path])
+                            section = results[0]["sections"][0]
+                            self.assertEqual(section["text"], f"## Observation\n\n{body}")
+                            self.assertEqual(section["address"], f"{path}#observation")
+                            self.assertEqual(section["lines"], [3, 5])
 
     def test_short_cjk_inside_an_unspaced_word_and_subject_order(self) -> None:
         one = _cli(self, ["search", "약", "--as", "till-bot", "--json"])

@@ -4,13 +4,17 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
 
 ## Unreleased
 
+- Search finds equivalent spellings such as decomposed Hangul, full-width Latin letters and ligatures
+  without changing the source or the displayed excerpt. The index schema is 7: the first writable
+  search or build rebuilds an older index. For a read-only forest, run `forest index build` with the
+  upgraded writer and let it close before switching the readers to the new version.
 - Search: a word written with spaces is found where it stands directly against Korean, Japanese or
   Chinese text, or another script written without spaces. `API` is found in `API를 고쳤다`, `APIを直した`
   and `修复了API的问题`, and `PR` in `PR은`; before, the word had to be followed by a space or punctuation.
   A name or an alias in a question is matched the same way, so `Millstone은 언제 왔지` names the subject.
   A word inside a longer spaced word is still not found (`api` in `rapid`). One limit remains: directly
   after such a character, as in `这个PR`, a word is found only when it has three or more characters and
-  the index was built with trigram. The index is not built again for this.
+  the index was built with trigram. This needs no rebuild of its own.
 
 ## 1.0.0b3 - 2026-12-12
 
