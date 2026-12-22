@@ -1246,6 +1246,7 @@ class ReviewPathTests(ForestTestCase):
             "han-around": "修复了API的问题",
             "short-hangul": "어제 PR은 봤다",
             "short-kana": "PRをレビューした",
+            "wide-hangul": "ＡＰＩ를 봤다",
             "inside-latin": "a rapid sprint of the therapist",
         }
         for label, body in bodies.items():
@@ -1275,16 +1276,17 @@ class ReviewPathTests(ForestTestCase):
                     found = samples("API")
                     self.assertEqual(
                         set(found),
-                        {"hangul-after", "kana-after"} | ({"han-around"} if trigram else set()),
+                        {"hangul-after", "kana-after", "wide-hangul"} | ({"han-around"} if trigram else set()),
                     )
                     self.assertEqual(found["hangul-after"][0]["text"], "## Observation\n\nAPI를 고쳤다")
                     self.assertEqual(found["hangul-after"][0]["lines"], [3, 5])
+                    self.assertEqual(found["wide-hangul"][0]["text"], "## Observation\n\nＡＰＩ를 봤다")
                 with self.subTest(trigram=trigram, question="PR"):
                     self.assertEqual(set(samples("PR")), {"short-hangul", "short-kana"})
                 with self.subTest(trigram=trigram, question="rapid"):
                     self.assertEqual(set(samples("rapid")), {"inside-latin"})
                 with self.subTest(trigram=trigram, question="API를"):
-                    self.assertEqual(set(samples("API를")), {"hangul-after"})
+                    self.assertEqual(set(samples("API를")), {"hangul-after", "wide-hangul"})
                 with self.subTest(trigram=trigram, question="alias"):
                     # A name is matched in a question the same way: the particle does not hide it.
                     code, output, error = _cli(self, ["search", "Millstone은 언제 왔지", "--as", "till-bot", "--json"])
