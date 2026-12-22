@@ -684,6 +684,10 @@ The next query or `forest index build` makes the index again, at the new path. `
 have changed since the build, and any page that was not valid UTF-8. Where this machine's SQLite has the trigram tokenizer, the line says
 `trigram+unicode61`: a run of three or more characters is found inside unspaced text, and spaced words of
 any length are found too. A CJK word of one or two characters is found inside a longer word either way.
+A word written with spaces is a word of its own where it stands directly against Korean, Japanese or
+Chinese text, or another script written without spaces: `API` is found in `API를` and `APIを`, and a name
+or an alias is matched in a question the same way. Directly after such a character, as in `这个PR`, a word
+is found when it has three or more characters and trigram was built.
 Where trigram is absent, the line says `unicode61`.
 
 ```sh

@@ -406,7 +406,10 @@ Where the linked SQLite has the trigram tokenizer, a run
 of three or more characters is findable inside unspaced text, and a unicode61 index beside it finds
 spaced words of any length, which is how Korean is usually written. A CJK word of one or two characters
 is stored as grams, so it is found inside a longer word whether or not a space was written, and whether
-or not trigram is available. `forest index status` says which tokenizer was built.
+or not trigram is available. A spaced word ends where a script written without spaces begins, so `API`
+is found in `API를`: where trigram does not already find the word, the word index is asked for words
+that start with it, and an answer is kept only where an unspaced script, a space or punctuation stands on
+both sides of the word. `forest index status` says which tokenizer was built.
 
 A search, a timeline query and a subject listing bring changed lane files and daily pages into the index
 first, by size and time, from one listing of the daily and lane folders per query. When another build
