@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import sys
+import io
+import json
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import bounds  # installs a deadline for every unittest invocation
@@ -11,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from v1_support import ForestTestCase  # noqa: E402
 
-from memory_forest import search  # noqa: E402
+from memory_forest import cli, lint, mcp, move, movelog, search  # noqa: E402
 
 KILN = "03 mtm/studio/kiln-two.md"
 REPAIRS = "04 stm/studio/kiln-two/repairs.md"
@@ -50,6 +53,63 @@ class RuleListTests(ForestTestCase):
         self.assertEqual({path: [heading for heading, _text in sections] for path, sections in found.items()},
                          {page: ["Standing instructions", "Lessons"]})
         self.assertIn("never above it", found[page][0][1])
+
+    def test_promoted_subject_rules_reach_cli_and_mcp(self) -> None:
+        board = self.root / KILN
+        settings = "04 stm/studio/kiln-two/settings.md"
+        old = board.read_text(encoding="utf-8")
+        new = old.replace("ten firings", "twelve firings").replace(
+            "## Rules\n\n", f"## Rules\n\n- Ventilate before every firing (as of 2042-05-14; source `{settings}`)\n")
+        board.write_text(new, encoding="utf-8")
+
+        def check(path: str, home: str) -> None:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cli.forest_main(["read", path, "--root", str(self.root),
+                                                 "--as", "studio-hub", "--lines", "1-2", "--json"]), 0)
+            response = mcp._call(self.root, "studio-hub",
+                                 {"name": "memory_read", "arguments": {"path": path, "lines": "1-2"}}, "stdio")
+            self.assertFalse(response["isError"], response)
+            for payload in (json.loads(out.getvalue()), json.loads(response["content"][0]["text"])):
+                results = payload["results"]
+                self.assertEqual(results[0]["path"], path)
+                self.assertEqual([page["path"] for page in results[1:]], [home])
+                rules = " ".join(item["text"] for item in results[1]["sections"])
+                self.assertIn("twelve firings", rules)
+                self.assertIn("Ventilate before every firing", rules)
+                self.assertNotIn("ten firings", rules)
+
+        check(REPAIRS, KILN)
+        move.execute(self.root, "promote", subject="kiln-two", today="2042-05-15")
+        check(movelog.resolve(self.root, REPAIRS).path, "02 ltm/kiln-two_LTM.md")
+        # The rule leaf is cited on the promoted tree, so the new upkeep check stays quiet.
+        self.assertFalse(lint.rule_not_listed(lint.ForestView.open(self.root)))
+        tree = self.root / "02 ltm/kiln-two_LTM.md"
+        tree.write_text(tree.read_text(encoding="utf-8").replace(
+            "04 stm/kiln-two/settings/settings.md", "04 stm/kiln-two/repairs/repairs.md"), encoding="utf-8")
+        self.assertIn("04 stm/kiln-two/settings/settings.md",
+                      [hit.path for hit in lint.rule_not_listed(lint.ForestView.open(self.root))])
+
+    def test_single_leaf_rules_survive_narrowed_reads_and_branch_promotion(self) -> None:
+        path = "04 stm/people/acquaintances/odile-brask.md"
+        leaf = self.root / path
+        rule = "Split the stall fee evenly."
+        leaf.write_text(leaf.read_text(encoding="utf-8").replace(
+            "## Links", f"## Rules\n\n- {rule} Juno's rule (as of 2042-05-14; source `{path}#rules`)\n"
+            "  Split all shared service charges too.\n\n- Keep receipts.\n  Save a copy of each receipt.\n\n## Links"),
+            encoding="utf-8")
+        for spec, opts in ((path, {}), (path + "#shared-stall", {}), (path, {"lines": (1, 2)})):
+            payload = search.read(self.root, spec, reader="studio-hub", **opts)
+            self.assertEqual(payload["results"][0]["path"], path)
+            joined = "\n".join(s["text"] for p in payload["results"] for s in p["sections"])
+            self.assertEqual(joined.count(rule), 1)
+        move.execute(self.root, "promote", subject="odile-brask", today="2042-05-15")
+        resolved = movelog.resolve(self.root, path).path
+        result = self.rules(resolved, "studio-hub", lines=(1, 2))
+        self.assertIn(rule, result["03 mtm/people/odile-brask.md"][0][1])
+        self.assertIn(resolved + "#rules", result["03 mtm/people/odile-brask.md"][0][1])
+        self.assertIn("  Split all shared service charges too.\n\n- Keep receipts.\n  Save a copy of each receipt.",
+                      result["03 mtm/people/odile-brask.md"][0][1])
 
     def test_a_page_with_no_rules_to_show_comes_alone(self) -> None:
         for spec in ("04 stm/people/acquaintances/odile-brask.md", KILN, "05 daily/2042-05-14.md"):
