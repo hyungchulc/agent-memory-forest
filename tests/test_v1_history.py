@@ -687,6 +687,28 @@ class TimelineExclusionTests(ExclusionTestCase):
         self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', shown)
         self.assertNotIn("1 hour", shown)
 
+    def test_a_run_s_note_that_a_trim_moved_off_the_page_cuts_nothing(self) -> None:
+        # A ``not kept: …`` line without the owner's words is a run's note, and a trim moves it like one.
+        note = "- 2042-06-01 — soak time: not kept: an earlier soak time. Why: the run tidied the page.\n"
+        config = load_config(self.root)
+        self.assertIsNone(record.classify(note, config=config))
+        head, lines = _soak_leaf(*self.LATER).split("## Update record\n\n")
+        first, second, third = lines.splitlines(keepends=True)
+        (self.root / SOAK).write_text(head + "## Update record\n\n" + first + second + note + third, encoding="utf-8")
+        search.build(self.root)
+        # While it stands in the page's record it is read as an exclusion, as in a search.
+        self.assertNotIn("2 hours", self.of_subject())
+        small = replace(config, limits=replace(config.limits, record_keep_bytes=200))
+        moved = record.trim_page(self.root, SOAK, config=small).plan.moved
+        self.assertEqual([line[2:12] for line in moved], ["2042-05-13", "2042-05-20", "2042-06-01"])
+        search.build(self.root)
+        # Off the page it is no exclusion: the subject's history is whole again, the note itself left out.
+        shown = self.of_subject()
+        self.assertIn('was "Soak time: 1 hour.", now "Soak time: 2 hours."', shown)
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', shown)
+        self.assertIn("- [superseded 2042-05-13] 2042-05-06 ", shown)
+        self.assertNotIn("not kept", shown)
+
 
 class RetractTests(HistoryTestCase):
     def setUp(self) -> None:

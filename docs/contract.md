@@ -760,7 +760,9 @@ application, a stay, a trip.
   such pointer names. `forest timeline subject <id>` reads the changes in a page's history file (and in
   the whole-page copies of forests trimmed before history files) as well as those on the page, so a
   subject's history stays whole after a trim. A change from before an exclusion is not read back ("Do not
-  record", below): a trimmed line has lost its place in the record, so its date decides.
+  record", below): a trimmed line has lost its place in the record, so its date decides, against the
+  `not kept: …` line that stands in the page's record. One that a trim moved off the page, as a run's note
+  without the owner's words is, cuts nothing.
 - **Shape**, in this order:
   1. Frontmatter:
      - `entity: <id>` (required);

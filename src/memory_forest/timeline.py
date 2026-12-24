@@ -235,9 +235,11 @@ def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str, excl
     4, Record trim): a subject's history stays whole after a trim. Only a page whose record names where its
     earlier lines are kept is read, and what the owner took back stays out, as on the page.
 
-    So does a change from before an exclusion (contract, section 4, "Do not record"). A trimmed line has
-    lost its place in the record, so its date decides: a change of the day of the page's exclusion
-    (``excluded``) or of an earlier day stays out, and an exclusion line that was itself trimmed counts too.
+    So does a change from before the page's exclusion (``excluded``; contract, section 4, "Do not
+    record"). A trimmed line has lost its place in the record, so its date decides: a change of the day of
+    the exclusion or of an earlier day stays out. The exclusion is the one that stands in the page's record,
+    as for the page's own lines. A ``not kept: …`` line without the owner's words is a run's note: once a
+    trim has moved it off the page it cuts nothing, on the page or here.
     """
     held = number = None
     for section in page["sections"]:
@@ -255,10 +257,7 @@ def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str, excl
         archived = record_mod.archived_record_lines(root, page["path"])
     except (MemoryForestError, OSError, system.Absent):
         return
-    days = [line.date for line in archived if line.not_kept is not None]
-    if excluded is not None:
-        days.append(excluded.day)
-    last = max(days, default="")
+    last = excluded.day if excluded is not None else ""
     kept = [line.render() for line in archived if line.removed is None and line.not_kept is None
             and not (line.was is not None and line.now is not None and line.date <= last)]
     if not kept:
