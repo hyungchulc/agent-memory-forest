@@ -37,9 +37,12 @@ from .errors import MemoryForestError
 from .locking import atomic_write
 from .model import (
     RECORD_SECTION,
+    SUPERSEDED_LINE_RE,
     CurrentStateLine,
+    RecordLine,
     TimelineLine,
     code_spans,
+    exclusion_of,
     split_line_ending,
 )
 from .registry import COLLECTION_TYPE, LEAF_KINDS, Problem, about_ids, parse_collection_page
@@ -470,6 +473,35 @@ def record_run_note(forest: ForestView) -> list[Hit]:
     ]
 
 
+def history_before_exclusion(forest: ForestView) -> list[Hit]:
+    """History a page still holds from before something was taken out of it at the owner's word.
+
+    A ``not kept: …`` line does not restate what was taken out (contract, section 4, "Do not record"), so no
+    program can tell which earlier lines restate it. Every change line that stands above it in the record
+    counts, and every ``[superseded …]`` line of the page from an earlier day, or from its day when no change
+    of that day follows it (``model.Exclusion``). A hit names the line and never its text.
+    """
+    found = []
+    for path in forest.paths:
+        record = _section_lines(forest, path, RECORD_SECTION)
+        excluded = exclusion_of(record)
+        if excluded is None:
+            continue
+        for number, line in record:
+            change = RecordLine.match(line)
+            if change is None or change.was is None or change.now is None:
+                continue
+            if excluded.covers_record_line(number):
+                found.append(_hit("history_before_exclusion", path, number,
+                                  f"a change line from before the exclusion of {excluded.day} is still in the record"))
+        for number, line in _body_lines(forest, path):
+            mark = SUPERSEDED_LINE_RE.match(line)
+            if mark is not None and excluded.covers_day(mark[1]):
+                found.append(_hit("history_before_exclusion", path, number,
+                                  f"a line superseded before the exclusion of {excluded.day} is still on the page"))
+    return found
+
+
 def _missing_key(code: str, key: str, *, collections: bool) -> Check:
     def check(forest: ForestView) -> list[Hit]:
         pages = forest.leaves if collections else _leaf_pages(forest)
@@ -702,6 +734,9 @@ _TABLE: Final[tuple[LintCode, ...]] = (
              "(`forest record trim`)", record_over_budget, False, sized=True),
     LintCode("record_run_note", UPKEEP, "a record holds only the three kinds of line; a run's note moves to the "
              "record history file (`forest record trim`)", record_run_note, False),
+    LintCode("history_before_exclusion", UPKEEP, "what a page said before something was taken out of it at the "
+             "owner's word goes with it: the change lines and superseded lines from before the `not kept:` line",
+             history_before_exclusion, False),
     LintCode("leaf_kind_missing", UPKEEP, "every leaf has `kind:`", _MISSING_KIND),
     LintCode("leaf_about_missing", UPKEEP, "every leaf but a collection page has `about:`", leaf_about_missing, False),
     LintCode("leaf_updated_missing", UPKEEP, "every leaf has `updated_at:`", _MISSING_UPDATED),

@@ -81,7 +81,16 @@ from .config import Config, load_config
 from .credentials import shown as show_text
 from .errors import storage_error, MemoryForestError, door_refusal
 from .locking import atomic_write, hold_lock
-from .model import RECORD_SECTION, RecordLine, TimelineLine, fence_step, parse_page
+from .model import (
+    RECORD_SECTION,
+    SUPERSEDED_LINE_RE,
+    Exclusion,
+    RecordLine,
+    TimelineLine,
+    exclusion_of,
+    fence_step,
+    parse_page,
+)
 from .registry import COLLECTION_OWN_SECTIONS, about_ids, normalize_name
 from .safety import require_real_root
 from .scope import ALL_LANES, Scope, for_reader
@@ -2628,8 +2637,9 @@ def query(
     What the forest holds now is what a search answers with, and what alone finds and orders its pages.
     Under a page's current sections follow the parts of it that say what it was before (``_with_past``):
     each is a section of its own with ``status`` ``superseded`` and a ``pointer`` to the page or record
-    where the current statement is. What was retracted is left out. A section some of whose lines were left
-    out counts them by status in ``history``. ``include_history`` returns every matching part of the
+    where the current statement is. What was retracted is left out, and so is what a page said before
+    something was taken out of it at the owner's word (``_exclusion``). A section some of whose lines were
+    left out counts them by status in ``history``. ``include_history`` returns every matching part of the
     history, what was retracted included, ranked by its own words; every section then says its ``status``
     (``active``, ``superseded`` or ``retracted``).
     """
@@ -2661,7 +2671,7 @@ def query(
             found = narrow(safe, found, wanted)
         ordered = sorted(found, key=_rank)[:limit]
         if wanted is None and not include_history:
-            ordered = _with_past(ordered, pages, limit)
+            ordered = _with_past(ordered, pages, limit, lambda path: _exclusion(connection, path))
         payload = _envelope(scope, ordered, vectors=vector_note, question=words, root=safe)
         if include_history:
             payload["include_history"] = True
@@ -2936,7 +2946,6 @@ RETRACTED = "retracted"
 # What a leaf's ``status:`` says of the whole page (contract, section 4).
 PAGE_STATUSES = frozenset({SUPERSEDED, RETRACTED})
 _PAGE_KINDS = frozenset({"head", "section", "entry"})
-_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded (\d{4}-\d{2}-\d{2})\] ")
 # How many superseded parts a search shows under one page, after what the page says now.
 PAST_SHOWN = 3
 # The pages a search has found, by path. What a page used to say is kept apart from what it says now
@@ -2995,7 +3004,7 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         under = None
         status = pointer = day = ""
         quotes: tuple[str, ...] = ()
-        superseded = _SUPERSEDED_LINE_RE.match(line)
+        superseded = SUPERSEDED_LINE_RE.match(line)
         if superseded:
             status, pointer, under = SUPERSEDED, f"{path}#{layout.slugify(RECORD_SECTION)}", indent
             day = superseded[1]
@@ -3092,14 +3101,50 @@ def _rank(page: dict[str, Any]) -> tuple[int, int, str]:
     return page["tier"], -page["score"], page["path"]
 
 
-def _with_past(ordered: list[dict[str, Any]], pages: _Pages, limit: int) -> list[dict[str, Any]]:
+def _exclusion(connection: sqlite3.Connection, path: str) -> Exclusion | None:
+    """The exclusion the record of the page at ``path`` names last (``exclusion_of``), or None."""
+    rows = connection.execute(
+        "SELECT heading, line_start, text FROM units WHERE path = ? AND kind = 'section' ORDER BY line_start, id",
+        (path,),
+    )
+    for row in rows:
+        if str(row["heading"]).strip().casefold() == RECORD_SECTION.casefold():
+            return exclusion_of(enumerate(str(row["text"]).split("\n"), int(row["line_start"])))
+    return None
+
+
+def _before(part: dict[str, Any], excluded: Exclusion) -> bool:
+    """Whether a superseded part may be from before the exclusion its page's record names. A ``not kept: …``
+    line does not restate what was taken out, so every part from before it may be a restatement of it: a
+    change line that stands above it, and what was superseded up to its day."""
+    day, line = part["changed"]
+    return excluded.covers_record_line(line) if part["quotes"] else excluded.may_cover_day(day)
+
+
+def _with_past(
+    ordered: list[dict[str, Any]], pages: _Pages, limit: int, excluded: Callable[[str], Exclusion | None]
+) -> list[dict[str, Any]]:
     """``ordered``, the pages found for what they say now, each followed by what it used to say; then, while
-    ``limit`` has room, the pages found only for what they used to say."""
+    ``limit`` has room, the pages found only for what they used to say.
+
+    ``excluded`` gives a page's exclusion. What the page said before it is not shown: it is counted like
+    any other history a section left out, and a page that would show nothing else is not in the answer.
+    """
     past = {path: page["sections"] for (path, is_past), page in pages.items() if is_past}
-    only_past = sorted((pages[path, True] for path in past if (path, False) not in pages), key=_rank)
-    return [_show_past(page, page["sections"], past.get(page["path"], [])) for page in ordered] + [
-        _show_past(page, [], page["sections"]) for page in only_past[: limit - len(ordered)]
-    ]
+
+    def shown_of(path: str) -> list[dict[str, Any]]:
+        sections = past.get(path) or []
+        found = excluded(path) if sections else None
+        return sections if found is None else [section for section in sections if not _before(section["part"], found)]
+
+    answer = [_show_past(page, page["sections"], shown_of(page["path"])) for page in ordered]
+    for page in sorted((pages[path, True] for path in past if (path, False) not in pages), key=_rank):
+        if len(answer) >= limit:
+            break
+        sections = shown_of(page["path"])
+        if sections:
+            answer.append(_show_past(page, [], sections))
+    return answer
 
 
 def _show_past(page: dict[str, Any], current: list[dict[str, Any]], past: list[dict[str, Any]]) -> dict[str, Any]:

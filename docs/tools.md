@@ -739,9 +739,13 @@ history (contract, section 4, Changes). What was superseded follows the current 
 - A page that matches only by what it used to state, a superseded leaf among them, comes after every page
   that matches now, inside `--limit`.
 
-What was retracted is not shown, nor a change line that quotes it. Where history was not shown, the answer
-says how much (`history` in the JSON answer, one line in the printed one): on the section it belongs to, or
-on the last superseded part when only the limit of three cut it. `--include-history` returns every matching
+What was retracted is not shown, nor a change line that quotes it. Nor is what a page said before a
+`not kept: …` line of its `## Update record`: that line says that something was taken out at the owner's
+word without saying what, so every change line above it and every `[superseded …]` line from up to its day
+stays out, and a superseded leaf with such a line stays out whole (contract, section 4, "Do not record").
+Where history was not shown, the answer says how much (`history` in the JSON answer, one line in the printed
+one): on the section it belongs to, or on the last superseded part when only the limit of three cut it.
+`--include-history` returns every matching
 part of the history, what was retracted included, ranked by its own words, and every part of the answer
 then carries a `status` (`active`, `superseded` or `retracted`). A section with a current part and a history
 part is returned as two parts, each with its own lines. A raw-lane turn and a daily page are never history.

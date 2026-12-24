@@ -29,6 +29,18 @@ from memory_forest import lint, movelog  # noqa: E402
 from memory_forest.errors import MemoryForestError  # noqa: E402
 
 STAND_UP = "03 mtm/workshop/truing-stand"
+HISTORY = "history_before_exclusion"
+TENSION_90 = "- [superseded 2051-02-20] 2051-02-10 10:00 Pacific/Auckland — set the tension to 90."
+TENSION_100 = "- [superseded 2051-03-01] 2051-02-20 10:00 Pacific/Auckland — set the tension to 100."
+TENSION_110 = "- 2051-03-01 10:00 Pacific/Auckland — set the tension to 110."
+TO_100 = '- 2051-02-20 — tension: was "Tension: 90.", now "Tension: 100.". Why: Tobin said "make it 100".'
+TO_110 = '- 2051-03-01 — tension: was "Tension: 100.", now "Tension: 110.". Why: Tobin said "make it 110".'
+NOT_KEPT = '- {day} — tension: not kept: an earlier tension. Why: Tobin said "do not keep what the tension was".'
+
+
+def tension(*record: str, timeline: tuple[str, ...] = (TENSION_90, TENSION_100, TENSION_110)) -> str:
+    """A leaf whose one value changed twice, with the record lines given."""
+    return leaf("truing-stand", STAND_UP, body="- Tension: 110.", timeline="\n".join(timeline), record="\n".join(record))
 
 
 def forest(*arguments: str) -> subprocess.CompletedProcess[bytes]:
@@ -212,6 +224,44 @@ class LintCodeTests(CheckForestTestCase):
         record = "- 2051-03-02 — rechecked the page; 3 lines unchanged."
         self.assert_hits("record_run_note", {STAND: leaf("truing-stand", STAND_UP, record=record)}, [STAND])
 
+    def history_hits(self, text: str) -> list[str]:
+        """The lines of the stand's leaf that ``history_before_exclusion`` names, each with its message."""
+        root = self.workshop({STAND: text})
+        report = lint.lint(root, codes=[HISTORY])
+        self.assertEqual({(hit.code, hit.class_, hit.path) for hit in report.hits} - {(HISTORY, lint.UPKEEP, STAND)}, set())
+        lines = text.splitlines()
+        for hit in report.hits:
+            # A hit names the line by its number: nothing of what the line says is in the message.
+            self.assertNotIn("Tension", hit.message)
+            self.assertNotRegex(hit.message, r"\b(90|100|110)\b")
+        return [f"{lines[hit.line - 1]} <- {hit.message}" for hit in report.hits]
+
+    def test_history_before_exclusion(self) -> None:
+        before = "a change line from before the exclusion of 2051-02-25 is still in the record"
+        superseded = "a line superseded before the exclusion of 2051-02-25 is still on the page"
+        # The change line above the exclusion and the line superseded before its day; nothing from after it.
+        self.assertEqual(self.history_hits(tension(TO_100, NOT_KEPT.format(day="2051-02-25"), TO_110)),
+                         [f"{TENSION_90} <- {superseded}", f"{TO_100} <- {before}"])
+        # A page whose record names no exclusion keeps its history, a removal line too.
+        removal = '- 2051-02-25 — the chain note: removed "The chain was oiled.". Why: Tobin said "drop that".'
+        self.assertEqual(self.history_hits(tension(TO_100, removal, TO_110)), [])
+        # With the history taken out as the contract says, the exclusion line alone is no hit.
+        self.assertEqual(self.history_hits(tension(NOT_KEPT.format(day="2051-02-25"), TO_110,
+                                                   timeline=(TENSION_100, TENSION_110))), [])
+
+    def test_history_before_exclusion_on_the_day_of_the_exclusion(self) -> None:
+        day = NOT_KEPT.format(day="2051-02-20")
+        before = "a change line from before the exclusion of 2051-02-20 is still in the record"
+        superseded = "a line superseded before the exclusion of 2051-02-20 is still on the page"
+        timeline = (TENSION_90, TENSION_110)
+        # No change of that day follows the exclusion: the line superseded that day is from before it.
+        self.assertEqual(self.history_hits(tension(TO_100, day, timeline=timeline)),
+                         [f"{TENSION_90} <- {superseded}", f"{TO_100} <- {before}"])
+        # One does: the record no longer tells, and a run is not held for a change it made after the exclusion.
+        self.assertEqual(self.history_hits(tension(day, TO_100, timeline=timeline)), [])
+        again = TO_100.replace("90", "95").replace("100", "97")
+        self.assertEqual(self.history_hits(tension(again, day, TO_100, timeline=timeline)), [f"{again} <- {before}"])
+
     def test_leaf_kind_missing(self) -> None:
         text = leaf("truing-stand", STAND_UP).replace("kind: event\n", "")
         self.assert_hits("leaf_kind_missing", {STAND: text}, [STAND])
@@ -303,6 +353,28 @@ class BaselineTests(CheckForestTestCase):
         self.assertIn(("leaf_kind_invalid", STAND), [(hit.code, hit.path) for hit in report.upkeep_run])
         self.assertIn(("leaf_about_missing", STAND), [(hit.code, hit.path) for hit in report.upkeep_run])
         self.assertEqual(report.exit_code, lint.EXIT_RUN_MUST_FIX)
+
+    def test_a_run_that_excludes_takes_out_what_the_page_said_before(self) -> None:
+        root = self.workshop({STAND: tension(TO_100, TO_110)})
+        baseline = lint.lint(root).baseline()
+        self.assertEqual([hit.code for hit in lint.lint(root).hits if hit.code == HISTORY], [])
+        # The run writes the exclusion line and leaves the page's earlier history in place.
+        self.edit(root, STAND, TO_110, TO_110 + "\n" + NOT_KEPT.format(day="2051-03-02"))
+        report = lint.lint(root, against=baseline)
+        self.assertEqual([(hit.code, hit.path) for hit in report.must_fix], [(HISTORY, STAND)] * 4)
+        self.assertEqual(report.exit_code, lint.EXIT_RUN_MUST_FIX)
+        # It takes them out: the page is the run's to leave.
+        for line in (TENSION_90, TENSION_100, TO_100, TO_110):
+            self.edit(root, STAND, line + "\n", "")
+        report = lint.lint(root, against=baseline)
+        self.assertEqual((report.must_fix, [hit.code for hit in report.hits if hit.code == HISTORY]), ([], []))
+
+    def test_history_an_earlier_run_left_is_the_upkeep_run_s(self) -> None:
+        root = self.workshop({STAND: tension(TO_100, NOT_KEPT.format(day="2051-02-25"), TO_110)})
+        baseline = lint.lint(root).baseline()
+        report = lint.lint(root, against=baseline)
+        self.assertEqual(report.must_fix, [])
+        self.assertEqual([(hit.code, hit.path) for hit in report.upkeep_run if hit.code == HISTORY], [(HISTORY, STAND)] * 2)
 
     def test_upkeep_a_run_may_add_is_the_upkeep_run_s(self) -> None:
         root = self.workshop()

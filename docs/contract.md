@@ -834,7 +834,8 @@ A leaf's `kind:` names what its material is. It is one of this fixed list:
   state comes after every page that matches now. An agent never gives a superseded part as the current
   answer; it says that the fact changed when that matters.
 
-  What was retracted is not shown, nor a change line that quotes it, unless the search asks for history
+  What was retracted is not shown, nor a change line that quotes it, nor what a page said before something
+  was taken out of it at the owner's word ("Do not record", below), unless the search asks for history
   (`forest search --include-history`, `include_history` of `memory_search`). Then every matching part of
   the history is returned, and every part of the answer says which it is: `active`, `superseded` or
   `retracted`. A timeline is the course of things: it keeps what was superseded, with its mark, and leaves
@@ -892,6 +893,14 @@ When the owner says that something is not to be remembered:
    (`forest archive put PATH --keep --reason owner-exclusion`), and its `## Update record` says what was
    taken out and why, without restating it, in a line of the `not kept: …` form (section 4, What a
    record line is) that gives the owner's words.
+4. What the page said before goes with it, in the same run: every change line (`was "…", now "…"`) that
+   stands above the `not kept: …` line in its `## Update record`, and every `[superseded YYYY-MM-DD]` line
+   of the page from an earlier day, or from that day when no change of that day follows the `not kept: …`
+   line. The line does not say what was not kept, so no program can tell which of them restate it; the
+   archive copy of step 3 keeps them all. The lint names each by its line, never by its text
+   (`history_before_exclusion`, section 8). Until they are out, a search does not show them unless it asks
+   for history (Changes, above), nor any other line superseded on that day, since a day has no hour. A
+   superseded leaf whose record holds such a line stays out of an answer whole.
 
 ### Account and identity numbers
 
@@ -1171,6 +1180,7 @@ fixes it:
 | `leaf_over_cap` | a leaf whose content is over `limits.leaf_cap_bytes` |
 | `record_over_budget` | a page whose record is over `limits.record_keep_bytes` while a trim would move lines |
 | `record_run_note` | a record line that is none of the three kinds of section 4 |
+| `history_before_exclusion` | a change line that stands above a `not kept: …` line of its record, or a `[superseded …]` line of that page from an earlier day, or from that line's day when no change of that day follows it (section 4, "Do not record") |
 | `leaf_kind_missing`, `leaf_about_missing`, `leaf_updated_missing` | a leaf without `kind:`, `about:` or `updated_at` (collection pages carry no `about:`) |
 | `leaf_lines_repeated` | a leaf holding `limits.repeat_min_lines` (3) or more of the same fact lines (section 3, One home for each fact) as another leaf of its subject: a split that copied instead of moving; a line the judged ledger holds for the subject does not count |
 | `board_pointers_stale` | a `## Pointers` list that differs from what the `about:` lines elsewhere make of it |
@@ -1199,7 +1209,8 @@ How the lint holds a run:
 - A run that writes pages takes a **baseline** when it starts. It must fix, before it completes, every
   violation its own pages added and every upkeep hit it added: a leaf whose content it pushed over the cap
   or grew while over it, a page its own record lines took over its record budget, a record line that is
-  none of the three kinds (`record_run_note`), a leaf it saved without `about:`,
+  none of the three kinds (`record_run_note`), history it left on a page from which it took something out
+  at the owner's word (`history_before_exclusion`), a leaf it saved without `about:`,
   a leaf it filled with lines copied from another. What was already there when it started is the upkeep
   run's work and never blocks the run. `daily_section_unfiled` is measured on the daily record and never
   holds a run.
@@ -1351,6 +1362,8 @@ orchestrator (section 3, Agent trees).
   - sub-topic splits and merges (section 3), whatever the size;
   - registry upkeep: merged duplicates, new aliases, ended subjects;
   - the rules a filing run left in a leaf, carried into their subject's rule list (`rule_not_listed`);
+  - what a page still holds from before an exclusion, taken out as section 4 says ("Do not record", step 4;
+    `history_before_exclusion`);
   - under `agent-first`, moving shared facts to the shared subject's home (section 3, Agent trees);
   - a daily pass over the lint's upkeep list, the most-read pages first: remarks and disclaimers rewritten
     as open points; recorder dumps written as final text or as what was watched; leaves over the cap split
@@ -1411,3 +1424,9 @@ words and the date.
   apart. An agent asked about something that had changed twice then saw the last value and not that it had
   changed. The parts have carried a status since history and retraction came in, so an answer now shows what
   was superseded, marked, after what is current. What was retracted is still left out.
+- **1.0.0 (unreleased), what a page said before an exclusion.** "Do not record" said that the lines filed
+  from what the owner excluded are taken out, and said nothing of the page's history. A run that took the
+  statement out and left a change line or a superseded line that restates it broke no rule a program
+  checked, and since an answer shows what was superseded, such a line came back unasked. A `not kept: …`
+  line does not say what it was, so the rule is by place and day, not by words: what the page said before
+  that line goes with it, a search leaves it out until it is gone, and the lint names it.

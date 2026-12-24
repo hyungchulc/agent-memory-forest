@@ -2,6 +2,25 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
+## Unreleased
+
+- What a page said before an exclusion stays out of an answer. When the owner says that something is not to
+  be remembered, the page's record gets a `not kept: …` line that does not restate it (contract, section 4,
+  "Do not record"). A run that left an earlier change line or `[superseded …]` line in place could leave the
+  excluded thing in it, and since 1.0.0b6 a search showed such a line unasked. Now:
+  - `forest search` and `memory_search` leave out every change line that stands above a `not kept: …` line
+    in its record and every `[superseded …]` line of that page from up to its day, and a superseded leaf
+    whose record holds such a line stays out whole. A section in the answer counts them in `history`
+    with the other lines it left out, and `--include-history` and `include_history` return them as before.
+    No line is compared by its words: the `not kept: …` line does not say what it was.
+  - "Do not record" now says that those lines are taken out with the statement, and the new upkeep code
+    `history_before_exclusion` names each one by its line, never by its text. A run may not add such a hit:
+    the run that writes the `not kept: …` line takes the earlier history out too. The archive copy made
+    before the exclusion keeps them. A line superseded on the day of the exclusion is named only when no
+    change of that day follows the `not kept: …` line in the record; a search leaves it out either way.
+  - `forest timeline` and `forest read` are as before: they show a page as it is written, so the lint is
+    what gets these lines off the page.
+
 ## 1.0.0b6 - 2026-12-24
 
 - A search shows what changed. An answer still rests on what the forest states now, and after a page's

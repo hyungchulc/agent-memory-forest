@@ -1200,6 +1200,60 @@ class RecordLine:
         return f"- {self.date}{DASH}{self.text}"
 
 
+# A statement a later one replaced keeps its line, marked with the day it was replaced (section 4, Changes).
+SUPERSEDED_LINE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t]*- \[superseded (\d{4}-\d{2}-\d{2})\] ")
+
+
+@dataclass(frozen=True, slots=True)
+class Exclusion:
+    """The last ``not kept: …`` line of a page's ``## Update record`` (contract, section 4, "Do not record").
+
+    The line says that something was taken out without restating it, so no program can tell which of the
+    page's earlier history lines restate it. All of them count as from before it: a change line of the
+    record that stands above the exclusion line (a record runs oldest first), and a ``[superseded …]`` line
+    of an earlier day. A day has no hour, so a line superseded on the exclusion's own day may be from before
+    it or from after it; the record tells where it can. ``day`` is the exclusion line's date, ``line`` its
+    line number, and ``changed_after`` whether a change line of that day stands below it.
+    """
+
+    day: str
+    line: int
+    changed_after: bool
+
+    def covers_record_line(self, line: int) -> bool:
+        """Whether a line of the same record stands above the exclusion line."""
+        return line < self.line
+
+    def covers_day(self, day: str) -> bool:
+        """Whether what was superseded on ``day`` was superseded before the exclusion, as far as the record
+        tells: on an earlier day, or on its own day when no change of that day follows it. A part with no
+        day, as a superseded leaf is whole, counts as before it."""
+        return day < self.day or (day == self.day and not self.changed_after)
+
+    def may_cover_day(self, day: str) -> bool:
+        """Whether what was superseded on ``day`` may have been superseded before the exclusion: on its own
+        day too, whatever the record holds of that day."""
+        return day <= self.day
+
+
+def exclusion_of(record: Iterable[tuple[int, str]]) -> Exclusion | None:
+    """The exclusion a record names last, read from its (line number, line) pairs; None when it names none."""
+    last: tuple[str, int] | None = None
+    changes: list[tuple[str, int]] = []
+    for number, line in record:
+        parsed = RecordLine.match(line)
+        if parsed is None:
+            continue
+        if parsed.not_kept is not None:
+            last = (parsed.date, number)
+        elif parsed.was is not None and parsed.now is not None:
+            changes.append((parsed.date, number))
+    if last is None:
+        return None
+    day, at = last
+    return Exclusion(day, at, any(changed == day and number > at for changed, number in changes))
+
+
 _POINTER_RE: Final[re.Pattern[str]] = re.compile(
     r"- Earlier record lines \((?P<first>\S+) – (?P<last>\S+), (?P<count>\d+) lines?\) "
     r"are kept in `(?P<path>[^`]+)`\."
