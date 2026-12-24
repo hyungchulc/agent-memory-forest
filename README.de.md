@@ -269,6 +269,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # ein Tag: seine Blätter, seine Tagesseite, die Rohspur
 forest navigate --as kiln-bot                              # nichts, wonach zu suchen wäre: beim Wurzelindex beginnen
@@ -295,7 +298,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # der Baum eines ande
 4. Ein Ergebnis ist eine Wegbeschreibung. Es gibt ein Ergebnis pro Seite, mit jedem passenden Abschnitt im
    Wortlaut, dem Grund für den Treffer und den Zeilen, die zu lesen sind. Der Agent öffnet die Seite, prüft
    ihre Datumsangaben und ihr Änderungsprotokoll und wendet seine eigenen Regeln an: Das Gedächtnis
-   autorisiert nie etwas.
+   autorisiert nie etwas. Mit einem Blatt erscheinen auch alle Regeln, die der Besitzer für dessen Subjekt
+   festgelegt hat, sodass alle Agenten auf dieselbe Weise arbeiten.
 5. Die Verbindung ist der Leser. `--as` gibt an, wer liest, und weder ein Tool-Argument noch der Wortlaut
    einer Frage kann das ändern; auf einer Verbindung, die sich eine Gruppe teilt (`--as-group`), nennt jeder
    Aufruf seinen eigenen Agenten unter den Mitgliedern. Ein Orchestrator liest den ganzen Wald und alle

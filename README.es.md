@@ -264,6 +264,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # un día: sus hojas, su página diaria, el carril en bruto
 forest navigate --as kiln-bot                              # nada que buscar: empieza por el índice raíz
@@ -289,7 +292,9 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # el árbol de otro a
    embeddings que hayas registrado. El paquete no registra ninguno y no hace ninguna llamada de red saliente.
 4. Un resultado es una ruta. Hay un resultado por página, con cada sección que coincide tal como está escrita,
    por qué coincidió y las líneas que hay que leer. El agente abre la página, comprueba sus fechas y su
-   registro de cambios, y aplica sus propias reglas: la memoria nunca autoriza nada.
+   registro de cambios, y aplica sus propias reglas: la memoria nunca autoriza nada. Al abrir una hoja se
+   muestran también todas las reglas que el propietario ha fijado para su entidad, de modo que todos los
+   agentes trabajan de la misma manera.
 5. La conexión es el lector. `--as` dice quién lee, y ni un argumento de herramienta ni la redacción de una
    pregunta pueden cambiarlo; en una conexión que comparte un grupo (`--as-group`), cada llamada nombra a su
    propio agente entre los miembros. Un orquestador lee todo el bosque y todos los carriles en bruto.

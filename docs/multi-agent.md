@@ -230,6 +230,9 @@ invoices), it is no longer one agent's own. It becomes a line in the shared subj
 it. An instruction the owner gives to every agent is filed the same way at once. An instruction given to
 one agent stays in that agent's `## Standing instructions`.
 
+That is how two agents come to do one job in one way: the board's `## Rules` is the subject's one complete
+rule list, and whoever reads any leaf of the subject is shown the whole list with it.
+
 ## Retiring an agent
 
 When Juno stops shipping by courier and Post Bot is retired (`forest move retire-tree post-bot`):

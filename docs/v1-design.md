@@ -438,7 +438,8 @@ it, and is then marked `superseded` or `retracted` (contract, section 4, Changes
 
 `forest read <path>[#address] [--lines A-B] [--as <reader>]` prints that page or section. Numbers are
 starred and sign-in values are masked, as on every other read. A path or address outside the reader's
-trees or lane is refused, and the refusal does not include the text.
+trees or lane is refused, and the refusal does not include the text. After a leaf it prints the rule list of
+the leaf's subject too, whole (contract, section 5).
 
 Every search, read, timeline and MCP call takes its reader from `--as` or from the connection, never
 from the question. On a group connection the caller also passes `agent`, and that name is the agent

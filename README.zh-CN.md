@@ -246,6 +246,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # 某一天：它的叶子、它的每日页面、原始通道
 forest navigate --as kiln-bot                              # 没有可搜索的东西：从根索引开始
@@ -266,7 +269,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # 另一个 Agent 的
    `about:` 中提到它的叶子。之后才是词语匹配；只有当设置中指定了嵌入（embeddings）提供方，并且你已经
    注册了它时，才会有向量匹配。本包不注册任何提供方，也不发起任何对外的网络调用。
 4. 结果是一条路线。每个页面只有一条结果，带有每个匹配的小节（原样呈现）、匹配的原因以及要读的行。
-   Agent 打开页面，检查它的日期和更新记录，并执行自己的规则：记忆从不授权任何事。
+   Agent 打开页面，检查它的日期和更新记录，并执行自己的规则：记忆从不授权任何事。打开一片叶子时，
+   所有者为其主题定下的全部规则也会一并显示，因此每个 Agent 都以同样的方式工作。
 5. 连接就是读取方。`--as` 说明由谁读取，工具参数和问题的措辞都无法改变它；在一个分组共用的连接
    （`--as-group`）上，每次调用都要报出自己的 Agent，它须是该分组的成员。编排者读取整个森林和所有
    原始通道。其他 Agent 默认读取共享树和自己的树、根索引、每日页面以及自己的原始通道，超出这个范围的

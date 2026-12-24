@@ -133,6 +133,17 @@ def board(tree: str, branch: str) -> str:
     return f"{MTM}/{tree}/{branch}.md"
 
 
+def rule_lists(tree: str, branch: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """The pages that can carry the rules of a leaf's subject, with their rule sections (contract, section 5).
+
+    The tree page counts only when the tree is a subject's or an agent's own (it has ``entity:``).
+    """
+    return (
+        (board(tree, branch), ("Rules",)),
+        (tree_page(tree), ("Patterns and rules", "Standing instructions", "Lessons")),
+    )
+
+
 def leaf_folder(tree: str, branch: str) -> str:
     return f"{STM}/{tree}/{branch}"
 

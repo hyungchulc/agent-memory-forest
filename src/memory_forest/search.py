@@ -2690,7 +2690,10 @@ def read(
     config: Config | None = None,
     source: str | None = None,
 ) -> dict[str, Any]:
-    """The page, or the addressed section, as written. Masking is the caller's, at the edge that prints."""
+    """The page, or the addressed section, as written, and after a leaf the rule list of its subject.
+
+    Masking is the caller's, at the edge that prints.
+    """
     safe = require_real_root(root)
     config = config or load_config(safe)
     path, _, address = spec.partition("#")
@@ -2754,7 +2757,8 @@ def read(
                 ],
                 "tree": tree if tree in scope.trees else "",
                 "why": ["read"],
-            }
+            },
+            *_rule_lists(safe, info, config),
         ],
     )
     if kept_lines is not None:
@@ -2764,6 +2768,29 @@ def read(
         payload["status"] = f"undecodable: {path}"
         payload["undecodable"] = [path]
     return _provenance(safe, payload)
+
+
+def _rule_lists(root: Path, info: layout.PathInfo, config: Config) -> list[dict[str, Any]]:
+    """The rules that go with a leaf, each list whole: its board's, and its tree's when that is a subject's own."""
+    if info.role not in (layout.PageRole.LEAF, layout.PageRole.COLLECTION_PAGE):
+        return []
+    found = []
+    for path, names in layout.rule_lists(info.tree or "", info.branch or ""):
+        try:
+            text, _undecodable = _read_text(layout.resolve(root, path))
+        except system.Absent:
+            continue
+        if path == layout.tree_page(info.tree or "") and not parse_page(text).field("entity").strip():
+            continue
+        wanted = {name.casefold() for name in names}
+        sections = [
+            {**unit, "why": ["rules"]}
+            for unit in units_of(path, text, config)
+            if unit["heading"].casefold() in wanted and unit["text"].partition("\n")[2].strip()
+        ]
+        if sections:
+            found.append({"path": path, "sections": sections, "tree": info.tree or "", "why": ["rules"]})
+    return found
 
 
 @_public

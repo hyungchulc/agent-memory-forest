@@ -109,7 +109,8 @@ INSTRUCTIONS = (
     "memory_search: the owner names a person, place or thing, a question reaches into the past, "
     "or you would otherwise ask the owner something the forest may already hold. "
     "Names and aliases match before words.\n"
-    "memory_read: a result names a path or an address. Pass that path. Use lines only to limit a long page.\n"
+    "memory_read: a result names a path or an address. Pass that path. Use lines only to limit a long page. "
+    "After a leaf come its subject's rules, whole: follow them when you work on that subject.\n"
     "memory_timeline: the question is when something happened or what fell in a stretch of time, "
     "including hours not yet filed.\n"
     "memory_navigate: you do not yet know where to look. Start with no path and walk down from the root index, "
@@ -159,7 +160,8 @@ _TOOLS: tuple[dict[str, Any], ...] = (
         "name": "memory_read",
         "description": (
             "Use when a search or timeline result names a path or an address and you need that section "
-            "as written. Pass the path. Add lines, written A-B, only to limit a long page."
+            "as written. Pass the path. Add lines, written A-B, only to limit a long page. "
+            "A leaf comes with the whole rule list of its subject."
         ),
         "inputSchema": {
             "additionalProperties": False,

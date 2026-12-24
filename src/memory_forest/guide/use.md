@@ -17,7 +17,9 @@ your own tree, or the whole forest if you are the owner's main agent.
   answers with what the forest states now. What was superseded or retracted comes only with
   `include_history`, each part marked `active`, `superseded` or `retracted`: ask for it when the question
   is what used to be so, and never give a superseded or retracted part as the current answer.
-- A page or a section a result showed: `memory_read` with its path and lines.
+- A page or a section a result showed: `memory_read` with its path and lines. After a leaf come the rules of
+  its subject, marked `rules`: how the owner wants that work done, complete and current. Follow them when you
+  work on the subject; where the leaf says otherwise, they are the ones that hold.
 - A stretch of time ("yesterday evening", "the last 3 hours", a date or a range): `memory_timeline`. It
   includes the hours not filed yet.
 - Where something belongs, or a look around: `memory_navigate`, one level down from the root index.

@@ -253,6 +253,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # 그날 하루: leaf, daily 페이지, raw lane
 forest navigate --as kiln-bot                              # 찾을 말이 없을 때: root index에서 시작
@@ -277,7 +280,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # 다른 agent의 tre
    패키지는 아무것도 등록하지 않으며, 밖으로 나가는 network 호출을 하지 않습니다.
 4. 결과는 읽을 자리를 가리킬 뿐입니다. 페이지마다 결과가 하나씩 나오고, 걸린 섹션이 적힌 그대로, 왜
    걸렸는지와 읽을 줄 번호와 함께 나옵니다. agent는 그 페이지를 열어 날짜와 update record를 확인하고 자기
-   규칙을 적용합니다. 메모리는 어떤 것도 허가하지 않습니다.
+   규칙을 적용합니다. 메모리는 어떤 것도 허가하지 않습니다. leaf를 열면 주인이 그 subject에 정해 둔 규칙도
+   빠짐없이 함께 나와서, 어느 agent든 같은 방식으로 일합니다.
 5. 연결이 곧 읽는 쪽입니다. 누가 읽는지는 `--as`가 정하고, 도구의 인자로도 질문의 표현으로도 바꿀 수
    없습니다. group이 함께 쓰는 연결(`--as-group`)에서는 호출마다 그 멤버 가운데 자기 agent의 이름을 댑니다.
    orchestrator는 forest 전체와 모든 raw lane을 읽습니다. 다른 agent는 기본값으로 공유 tree와 자기 tree,

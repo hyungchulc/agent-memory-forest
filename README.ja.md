@@ -277,6 +277,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # 1 日分: その日のリーフ、日次ページ、raw レーン
 forest navigate --as kiln-bot                              # 検索する語がないとき: ルートインデックスから始める
@@ -303,7 +306,9 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # 別のエージェ�
    外向きのネットワーク呼び出しも行いません。
 4. 結果は道案内です。結果はページごとにひとつで、一致した各セクションが書かれたままの形で、
    一致した理由と読むべき行とともに返ります。エージェントはそのページを開き、日付と更新記録を
-   確かめ、自分のルールを適用します。メモリーが何かを認可することはありません。
+   確かめ、自分のルールを適用します。メモリーが何かを認可することはありません。リーフを開くと、
+   オーナーがそのサブジェクトに定めたルールもすべて一緒に表示されるので、どのエージェントも
+   同じやり方で作業します。
 5. 読み手は接続で決まります。誰が読むかは `--as` が示し、ツールの引数でも質問の言い回しでも
    それは変えられません。グループで共有する接続（`--as-group`）では、呼び出しごとに、その
    メンバーである自分のエージェント名を名乗ります。オーケストレーターはフォレスト全体と
