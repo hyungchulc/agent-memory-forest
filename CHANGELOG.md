@@ -10,16 +10,18 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   excluded thing in it, and since 1.0.0b6 a search showed such a line unasked. Now:
   - `forest search` and `memory_search` leave out every change line that stands above a `not kept: …` line
     in its record and every `[superseded …]` line of that page from up to its day, and a superseded leaf
-    whose record holds such a line stays out whole. A section in the answer counts them in `history`
-    with the other lines it left out, and `--include-history` and `include_history` return them as before.
-    No line is compared by its words: the `not kept: …` line does not say what it was.
+    whose record holds such a line stays out whole. Such a line neither finds its page nor ranks it. A
+    section in the answer counts them in `history` with the other lines it left out, and
+    `--include-history` and `include_history` return them as before. No line is compared by its words:
+    the `not kept: …` line does not say what it was.
   - "Do not record" now says that those lines are taken out with the statement, and the new upkeep code
     `history_before_exclusion` names each one by its line, never by its text. A run may not add such a hit:
     the run that writes the `not kept: …` line takes the earlier history out too. The archive copy made
     before the exclusion keeps them. A line superseded on the day of the exclusion is named only when no
     change of that day follows the `not kept: …` line in the record; a search leaves it out either way.
-  - `forest timeline` and `forest read` are as before: they show a page as it is written, so the lint is
-    what gets these lines off the page.
+  - `forest timeline` and `forest read` are as before: they show a page as it is written. Leaving a line
+    out of an answer erases nothing, and no tool removes these lines: a run takes them out after the
+    archive copy, and the lint says which.
 
 ## 1.0.0b6 - 2026-12-24
 

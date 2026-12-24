@@ -897,10 +897,13 @@ When the owner says that something is not to be remembered:
    stands above the `not kept: …` line in its `## Update record`, and every `[superseded YYYY-MM-DD]` line
    of the page from an earlier day, or from that day when no change of that day follows the `not kept: …`
    line. The line does not say what was not kept, so no program can tell which of them restate it; the
-   archive copy of step 3 keeps them all. The lint names each by its line, never by its text
-   (`history_before_exclusion`, section 8). Until they are out, a search does not show them unless it asks
-   for history (Changes, above), nor any other line superseded on that day, since a day has no hour. A
-   superseded leaf whose record holds such a line stays out of an answer whole.
+   archive copy of step 3 keeps them all. No tool takes them out: the run does, by hand, after that copy.
+   The lint names each by its line, never by its text (`history_before_exclusion`, section 8). Until they
+   are out, a search does not show them unless it asks for history (Changes, above), nor any other line
+   superseded on that day, since a day has no hour; none of them finds or ranks its page. A superseded
+   leaf whose record holds such a line stays out of an answer whole. This keeps them out of an answer
+   nobody asked history for and is no erasure: a read of the page, a timeline and a search that asks for
+   history show the page as it is written.
 
 ### Account and identity numbers
 

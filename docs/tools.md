@@ -750,7 +750,9 @@ part of the history, what was retracted included, ranked by its own words, and e
 then carries a `status` (`active`, `superseded` or `retracted`). A section with a current part and a history
 part is returned as two parts, each with its own lines. A raw-lane turn and a daily page are never history.
 `forest read` and the timelines do not take the flag: a read prints a page as written, and a timeline keeps
-what was superseded, marked, and leaves out what was retracted.
+what was superseded, marked, and leaves out what was retracted. Neither leaves out what a page said before
+an exclusion: a default search does, and the lines are on the page until a run takes them out
+(`history_before_exclusion`).
 
 Results are one per page. Each matching section is printed as written, with why it matched and the lines
 to read. `--as` is the reader. Omit it and the reader is not an agent: shared trees only, and no raw
