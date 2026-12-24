@@ -2,7 +2,7 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
-## Unreleased
+## 1.0.0b5 - 2026-12-24
 
 - One rule list for each subject. A board's `## Rules` is now the complete, current list of the rules the
   owner has set for the subject (contract, section 5), and a read of any leaf shows it whole: `forest read`
