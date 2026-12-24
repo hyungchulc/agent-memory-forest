@@ -81,7 +81,16 @@ from .config import Config, load_config
 from .credentials import shown as show_text
 from .errors import storage_error, MemoryForestError, door_refusal
 from .locking import atomic_write, hold_lock
-from .model import RECORD_SECTION, RecordLine, TimelineLine, fence_step, parse_page
+from .model import (
+    RECORD_SECTION,
+    SUPERSEDED_LINE_RE,
+    Exclusion,
+    RecordLine,
+    TimelineLine,
+    exclusion_of,
+    fence_step,
+    parse_page,
+)
 from .registry import COLLECTION_OWN_SECTIONS, about_ids, normalize_name
 from .safety import require_real_root
 from .scope import ALL_LANES, Scope, for_reader
@@ -2628,8 +2637,9 @@ def query(
     What the forest holds now is what a search answers with, and what alone finds and orders its pages.
     Under a page's current sections follow the parts of it that say what it was before (``_with_past``):
     each is a section of its own with ``status`` ``superseded`` and a ``pointer`` to the page or record
-    where the current statement is. What was retracted is left out. A section some of whose lines were left
-    out counts them by status in ``history``. ``include_history`` returns every matching part of the
+    where the current statement is. What was retracted is left out, and so is what a page said before
+    something was taken out of it at the owner's word (``_parts``). A section some of whose lines were
+    left out counts them by status in ``history``. ``include_history`` returns every matching part of the
     history, what was retracted included, ranked by its own words; every section then says its ``status``
     (``active``, ``superseded`` or ``retracted``).
     """
@@ -2936,7 +2946,6 @@ RETRACTED = "retracted"
 # What a leaf's ``status:`` says of the whole page (contract, section 4).
 PAGE_STATUSES = frozenset({SUPERSEDED, RETRACTED})
 _PAGE_KINDS = frozenset({"head", "section", "entry"})
-_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded (\d{4}-\d{2}-\d{2})\] ")
 # How many superseded parts a search shows under one page, after what the page says now.
 PAST_SHOWN = 3
 # The pages a search has found, by path. What a page used to say is kept apart from what it says now
@@ -2995,7 +3004,7 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         under = None
         status = pointer = day = ""
         quotes: tuple[str, ...] = ()
-        superseded = _SUPERSEDED_LINE_RE.match(line)
+        superseded = SUPERSEDED_LINE_RE.match(line)
         if superseded:
             status, pointer, under = SUPERSEDED, f"{path}#{layout.slugify(RECORD_SECTION)}", indent
             day = superseded[1]
@@ -3047,20 +3056,49 @@ def _current_text(unit: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]
     return None, old
 
 
-def _parts(unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
+def _exclusion(connection: sqlite3.Connection, unit: dict[str, Any]) -> Exclusion | None:
+    """The exclusion the record of ``unit``'s page names last (``exclusion_of``), or None."""
+    if unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold():
+        return exclusion_of(enumerate(unit["text"].split("\n"), unit["line_start"]))
+    row = connection.execute(
+        "SELECT line_start, text FROM units WHERE path = ? AND kind = 'section' AND trim(heading) = ? COLLATE NOCASE "
+        "ORDER BY line_start, id LIMIT 1",
+        (unit["path"], RECORD_SECTION),
+    ).fetchone()
+    return None if row is None else exclusion_of(enumerate(str(row["text"]).split("\n"), int(row["line_start"])))
+
+
+def _before(part: dict[str, Any], excluded: Exclusion) -> bool:
+    """Whether a superseded part may be from before the exclusion its page's record names. A ``not kept: …``
+    line does not restate what was taken out, so every part from before it may be a restatement of it: a
+    change line that stands above it, and what was superseded up to its day."""
+    day, line = part["changed"]
+    return excluded.covers_record_line(line) if part["quotes"] else excluded.may_cover_day(day)
+
+
+def _parts(connection: sqlite3.Connection, unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
     """What a matched unit can answer with: its current text, then what it used to say, all of it when
-    ``history`` is asked for (else ``_superseded_parts``).
+    ``history`` is asked for (else ``_superseded_parts``, without what its page said before an exclusion).
 
     The current part keeps the unit's address and lines, and names the unit's whole history in ``old``, so
     that what an answer leaves out can be counted. A unit left with nothing but its heading has no current
     part.
+
+    A part from before the exclusion of its page (``_before``) is no candidate: it neither finds its page nor
+    ranks it, so the pages of an answer and their order are those of the same forest without such parts.
     """
     current, old = _current_text(unit)
     found: list[dict[str, Any]] = []
     if current is not None:
         found.append({"line_end": unit["line_end"], "line_start": unit["line_start"], "old": old,
                       "pointer": "", "status": ACTIVE, "text": current})
-    return found + (old if history else _superseded_parts(old))
+    if history:
+        return found + old
+    shown = _superseded_parts(old)
+    excluded = _exclusion(connection, unit) if shown else None
+    if excluded is not None:
+        shown = [part for part in shown if not _before(part, excluded)]
+    return found + shown
 
 
 def _superseded_parts(old: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3199,7 +3237,7 @@ def _attach(
         rows = heads[:1] or rows[:1]
     for row in rows:
         unit = _row_dict(row)
-        for part in _parts(unit, history):
+        for part in _parts(connection, unit, history):
             _add_row(pages, unit, part, why, tier=tier, score=score, scope=scope, history=history)
 
 
@@ -3246,7 +3284,7 @@ def _add_word_hits(
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        for part in _parts(unit, history):
+        for part in _parts(connection, unit, history):
             # The heading names the section's current text; a part of its history answers for its own words.
             where = part["text"] if part["status"] != ACTIVE else unit["heading"] + "\n" + part["text"]
             haystack = normalize_name(where)
@@ -3360,7 +3398,7 @@ def _add_vector_hits(
         unit = _row_dict(row)
         if not _visible(scope, unit["path"]):
             continue
-        for part in _parts(unit, history):
+        for part in _parts(connection, unit, history):
             score = (history_scores if history and part["status"] != ACTIVE else current_scores).get(unit_id)
             if score is None:
                 continue

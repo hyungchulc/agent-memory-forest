@@ -250,6 +250,9 @@ The upkeep run keeps the whole forest in shape, as often as the owner answered.
 2. Work the lint's upkeep list, the most-read pages first: rewrite remarks as open points, split leaves over
    the cap by sub-topic, replace copies with reference lines, summarise boards again from their leaves, and
    carry the rules of a leaf that `rule_not_listed` names into its subject's rule list.
+   For the lines `history_before_exclusion` names, archive the page as it is
+   (`forest archive put PATH --keep --reason owner-exclusion`), take those lines out by hand and run the
+   lint again: no tool removes them, and the archive copy is where they stay.
    Move and merge only through the move tool:
 
    ```sh

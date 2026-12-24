@@ -404,6 +404,143 @@ class ChangedMoreThanOnceTests(HistoryTestCase):
                          ["- 2042-05-13", "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
 
 
+NOT_KEPT = ('- {day} — soak time: not kept: an earlier soak time. Why: Juno said "do not remember what the soak time '
+            'was before".\n')
+
+
+class ExclusionTests(HistoryTestCase):
+    """What a page said before something was taken out of it at the owner's word is not told unasked.
+
+    The ``not kept: …`` line does not say what was taken out, so nothing is compared by its words: the change
+    lines above it and the lines superseded up to its day stay out, whatever they say.
+    """
+
+    VALUES = (("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"))
+
+    def soak(self, *values: tuple[str, str], excluded: str | None, after: int = 0) -> None:
+        """The soak leaf, with an exclusion line of the day ``excluded`` above the last ``after`` change lines."""
+        head, record = _soak_leaf(*values).split("## Update record\n\n")
+        lines = record.splitlines(keepends=True)
+        if excluded is not None:
+            lines.insert(len(lines) - after, NOT_KEPT.format(day=excluded))
+        (self.root / SOAK).write_text(head + "## Update record\n\n" + "".join(lines), encoding="utf-8")
+        search.build(self.root)
+
+    def asked(self, question: str = SOAK_QUESTION, **options: object) -> list[dict]:
+        return [section for path, section in _sections(search.query(self.root, question, **options)) if path == SOAK]
+
+    def told(self, sections: list[dict]) -> list[str]:
+        return [section["text"].split(" — ")[0] for section in sections if section.get("status") == "superseded"]
+
+    def test_what_a_page_said_before_an_exclusion_is_not_shown(self) -> None:
+        self.soak(*self.VALUES, excluded="2042-06-01")
+        sections = self.asked()
+        self.assertEqual([section.get("status") for section in sections], [None, None])
+        for section in sections:
+            self.assertNotIn("1 hour", section["text"])
+            self.assertNotIn("2 hours", section["text"])
+        # The Timeline says that it left two lines out, as it does for any history it does not show.
+        self.assertEqual([section.get("history") for section in sections], [None, {"superseded": 2}])
+        failed, body = self.tool({"words": SOAK_QUESTION})
+        self.assertEqual((failed, _marks(body, of=SOAK)), (False, []))
+        code, out, _err = self.cli("search", SOAK_QUESTION)
+        self.assertEqual(code, 0)
+        self.assertIn("Soak time: 3 hours.", out)
+        self.assertNotIn("1 hour", out)
+        self.assertNotIn("2 hours", out)
+
+    def test_without_an_exclusion_the_same_page_tells_what_it_said(self) -> None:
+        self.soak(*self.VALUES, excluded=None)
+        self.assertEqual(len(self.told(self.asked())), 3)
+
+    def test_history_that_is_asked_for_is_still_returned(self) -> None:
+        self.soak(*self.VALUES, excluded="2042-06-01")
+        sections = self.asked(include_history=True)
+        text = "\n".join(section["text"] for section in sections)
+        self.assertIn('was "Soak time: 1 hour.", now "Soak time: 2 hours."', text)
+        self.assertIn("- [superseded 2042-05-13] 2042-05-06 ", text)
+        self.assertIn("superseded", {section["status"] for section in sections})
+
+    def test_what_changed_after_the_exclusion_is_shown(self) -> None:
+        self.soak(*self.VALUES, ("2042-06-10", "4 hours"), excluded="2042-06-01", after=1)
+        sections = self.asked()
+        self.assertEqual(self.told(sections), ["- 2042-06-10", "- [superseded 2042-06-10] 2042-05-20 America/Halifax"])
+        shown = "\n".join(section["text"] for section in sections)
+        self.assertIn('was "Soak time: 3 hours.", now "Soak time: 4 hours."', shown)
+        self.assertNotIn("1 hour", shown)
+        self.assertNotIn("2 hours", shown)
+
+    def test_a_line_superseded_on_the_day_of_the_exclusion_is_left_out(self) -> None:
+        # A day has no hour. The record tells that a change line stands below the exclusion; the Timeline
+        # line superseded that day may be from before it, so it is not shown.
+        self.soak(*self.VALUES, excluded="2042-05-20", after=1)
+        sections = self.asked()
+        self.assertEqual(self.told(sections), ["- 2042-05-20"])
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', sections[-1]["text"])
+        self.assertEqual([section.get("history") for section in sections[:2]], [None, {"superseded": 2}])
+        self.soak(*self.VALUES, excluded="2042-05-20")
+        self.assertEqual(self.told(self.asked()), [])
+
+    def test_only_the_last_exclusion_of_a_record_counts(self) -> None:
+        head, record = _soak_leaf(*self.VALUES, ("2042-06-10", "4 hours")).split("## Update record\n\n")
+        first, second, third = record.splitlines(keepends=True)
+        (self.root / SOAK).write_text(head + "## Update record\n\n" + first + NOT_KEPT.format(day="2042-05-14") + second
+                                      + NOT_KEPT.format(day="2042-06-01") + third, encoding="utf-8")
+        search.build(self.root)
+        self.assertEqual(self.told(self.asked()), ["- 2042-06-10", "- [superseded 2042-06-10] 2042-05-20 America/Halifax"])
+
+    def test_what_was_before_an_exclusion_does_not_rank_its_page(self) -> None:
+        # Two pages found only for what they used to say. The soak leaf holds three words of the question
+        # before its exclusion and one after it; the vent leaf holds two and names no exclusion.
+        vent = SOAK.replace("soak", "vent")
+        (self.root / vent).write_text(
+            _soak_leaf(("2042-05-06", "10 minutes on the plinket quillmark rack"), ("2042-05-13", "20 minutes"))
+            .replace("soak", "vent").replace("Soak", "Vent"), encoding="utf-8")
+        question = "plinket quillmark ferrule"
+        values = (("2042-05-06", "1 hour on the plinket quillmark ferrule"), ("2042-05-13", "2 hours on the ferrule"),
+                  ("2042-05-20", "3 hours"))
+
+        def pages(limit: int) -> list[str]:
+            return [page["path"] for page in search.query(self.root, question, limit=limit)["results"]]
+
+        self.soak(*values, excluded=None)
+        self.assertEqual((pages(1), pages(2)), ([SOAK], [SOAK, vent]))
+        # The same pages with the earlier lines gone answer in the other order; so do they with the lines
+        # still there, above an exclusion.
+        self.soak(*values[1:], excluded=None)
+        self.assertEqual((pages(1), pages(2)), ([vent], [vent, SOAK]))
+        self.soak(*values, excluded="2042-05-14", after=1)
+        self.assertEqual((pages(1), pages(2)), ([vent], [vent, SOAK]))
+        found = search.query(self.root, question)["results"]
+        self.assertEqual([page["why"] for page in found], [["words: plinket, quillmark"], ["words: ferrule"]])
+        self.assertNotIn("plinket", "\n".join(section["text"] for section in found[1]["sections"]))
+
+    def test_a_superseded_leaf_whose_record_names_an_exclusion_stays_out_whole(self) -> None:
+        (self.root / OLD).write_text(OLD_LEAF, encoding="utf-8")
+        search.build(self.root)
+        self.assertEqual([path for path, _line, _pointer in _marks(search.query(self.root, "quillmark"))], [OLD])
+        (self.root / OLD).write_text(OLD_LEAF + "\n## Update record\n\n" + NOT_KEPT.format(day="2042-02-02"),
+                                     encoding="utf-8")
+        search.build(self.root)
+        self.assertEqual(search.query(self.root, "quillmark")["results"], [])
+        self.assertEqual({path for path, _section in _sections(search.query(self.root, "quillmark", include_history=True))},
+                         {OLD})
+
+    def test_a_page_found_only_for_what_it_said_before_is_not_in_the_answer(self) -> None:
+        (self.root / OLD).write_text(OLD_LEAF, encoding="utf-8")
+        question = "plinket shelf quillmark"
+        values = (("2042-05-06", "1 hour on the plinket shelf beside the quillmark"), ("2042-05-13", "3 hours"))
+        # Without an exclusion the soak leaf is the first page found for what it used to say.
+        self.soak(*values, excluded=None)
+        self.assertEqual([page["path"] for page in search.query(self.root, question, limit=1)["results"]], [SOAK])
+        # With one it is not in the answer and takes no place in the limit from a page that is.
+        self.soak(*values, excluded="2042-06-01")
+        self.assertEqual([page["path"] for page in search.query(self.root, question, limit=1)["results"]], [OLD])
+        self.assertEqual(search.query(self.root, "plinket shelf")["results"], [])
+        self.assertEqual({path for path, _section in _sections(search.query(self.root, "plinket", include_history=True))},
+                         {SOAK})
+
+
 class RetractTests(HistoryTestCase):
     def setUp(self) -> None:
         super().setUp()

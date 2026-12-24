@@ -24,6 +24,7 @@ from memory_forest.model import (  # noqa: E402
     TimelineLine,
     UpLink,
     code_span_paths,
+    exclusion_of,
     parse_page,
     read_page,
     rewrite_code_span_paths,
@@ -236,6 +237,32 @@ class LineShapeTests(unittest.TestCase):
             "2050-01-02", "2050-12-30", 14, ".forest/archive/2051-03-02/04 stm/bakery/deck-oven/repairs.md.gz"
         )
         self.assertEqual(RecordPointerLine.parse(pointer.render()), pointer)
+
+    def test_the_exclusion_a_record_names(self) -> None:
+        change = '- {day} — oven limit: was "{was}", now "{now}". Why: Ilse said "make it {now}".'
+        left_out = '- {day} — oven limit: not kept: an earlier limit. Why: Ilse said "do not keep that".'
+        removal = '- 2051-03-01 — the rye note: removed "Rye on Fridays.". Why: Ilse said "drop it".'
+        self.assertIsNone(exclusion_of(enumerate(["", change.format(day="2051-03-01", was="a", now="b"), removal], 40)))
+        record = ["", change.format(day="2051-03-01", was="a", now="b"), left_out.format(day="2051-03-02"),
+                  change.format(day="2051-03-04", was="b", now="c")]
+        found = exclusion_of(enumerate(record, 40))
+        self.assertEqual((found.day, found.line, found.changed_after), ("2051-03-02", 42, False))
+        self.assertEqual([found.covers_record_line(line) for line in (41, 42, 43)], [True, False, False])
+        # A day has no hour: with no change of its day below it, what was superseded that day is from before it.
+        self.assertEqual([found.covers_day(day) for day in ("", "2051-03-01", "2051-03-02", "2051-03-04")],
+                         [True, True, True, False])
+        self.assertEqual([found.may_cover_day(day) for day in ("", "2051-03-01", "2051-03-02", "2051-03-04")],
+                         [True, True, True, False])
+        # With one, the record no longer tells which side a line superseded that day is on.
+        record[3] = change.format(day="2051-03-02", was="b", now="c")
+        found = exclusion_of(enumerate(record, 40))
+        self.assertEqual((found.changed_after, found.covers_day("2051-03-02"), found.may_cover_day("2051-03-02")),
+                         (True, False, True))
+        self.assertTrue(found.covers_day("2051-03-01"))
+        # The last exclusion of a record is the one that counts; a change of its day above it changes nothing.
+        record += [left_out.format(day="2051-03-02")]
+        found = exclusion_of(enumerate(record, 40))
+        self.assertEqual((found.line, found.changed_after), (44, False))
 
     def test_reference_and_current_state_lines(self) -> None:
         reference = ReferenceLine.parse("- 2051-03-02 — the hinge order: recorded in `04 stm/bakery/suppliers/millstone-flour.md` (archived).")
