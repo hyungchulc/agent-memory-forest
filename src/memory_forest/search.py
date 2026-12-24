@@ -3033,8 +3033,8 @@ def _in_time_order(connection: sqlite3.Connection, unit: dict[str, Any]) -> dict
     superseded leaf whose record names an exclusion gives None.
 
     ``unit`` is the unit as the index holds it: the lines of its history are told by their numbers. The
-    lines left out for an exclusion are given in ``before``, so that a timeline does not date the page by
-    them either.
+    numbers of the lines left out for an exclusion are given in ``before``, so that a timeline does not
+    date the page by them either.
     """
     if unit["kind"] in _PAGE_KINDS and unit["status"] == RETRACTED:
         return None
@@ -3060,7 +3060,7 @@ def _in_time_order(connection: sqlite3.Connection, unit: dict[str, Any]) -> dict
         # A superseded leaf stays in the course of things, with its mark and its successor.
         part.update(pointer=unit["pointer"], status=SUPERSEDED)
     if before:
-        part["before"] = "\n".join(line for offset, line in enumerate(lines) if first + offset in before)
+        part["before"] = sorted(before)
     return part
 
 

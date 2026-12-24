@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -181,7 +182,8 @@ def subject(
                 continue
             stamp = earliest.get(int(row["id"])) or "9999"
             if "before" in part:
-                left_out = _starts(part["before"], _page_zone(row["page_zone"], config), config)
+                gone, _rest = _apart(unit, part["before"])
+                left_out = _times_of(gone, _page_zone(row["page_zone"], config), config)
                 stamp = _earliest_shown(connection, int(row["id"]), left_out) or "9999"
             current = page_stamp.get(unit["path"])
             if current is None or stamp < current:
@@ -202,20 +204,30 @@ def subject(
     return search._checked_read(safe, read)
 
 
-def _starts(text: str, zone: ZoneInfo | timezone, config: Config) -> list[str]:
-    """When each dated line of ``text`` starts, on a page of ``zone``, as the index writes a unit's times."""
-    return [search._stamp(start) for start, _end, _zone in search._times_in(text, zone, config.zone)]
+_Time = tuple[str, str, str]  # a row of the index's times: when it starts, when it ends, its zone
 
 
-def _earliest_shown(connection: sqlite3.Connection, unit_id: int, left_out: list[str]) -> str:
+def _apart(unit: dict[str, Any], numbers: Iterable[int]) -> tuple[str, str]:
+    """The lines of ``unit`` that have the given numbers, and its text without them."""
+    first, wanted = unit["line_start"], set(numbers)
+    lines = list(enumerate(unit["text"].split("\n"), first))
+    return ("\n".join(line for number, line in lines if number in wanted),
+            "\n".join(line for number, line in lines if number not in wanted))
+
+
+def _times_of(text: str, zone: ZoneInfo | timezone, config: Config) -> Counter[_Time]:
+    """The time of each dated line of ``text``, on a page of ``zone``, as the index holds a unit's times.
+    Two lines of one time count twice; a month and the first instant of that month are two times."""
+    return Counter((search._stamp(start), search._stamp(end), name)
+                   for start, end, name in search._times_in(text, zone, config.zone))
+
+
+def _earliest_shown(connection: sqlite3.Connection, unit_id: int, left_out: Counter[_Time]) -> str:
     """The earliest time of a unit without the times of the lines a timeline leaves out for an exclusion
-    (``left_out``, one for each such line): a line that is not shown does not date its page. Empty when no
-    time is left."""
-    stamps = [str(row[0]) for row in connection.execute("SELECT start_utc FROM times WHERE unit_id = ?", (unit_id,))]
-    for stamp in left_out:
-        if stamp in stamps:
-            stamps.remove(stamp)
-    return min(stamps, default="")
+    (``left_out``): a line that is not shown does not date its page. Empty when no time is left."""
+    held = Counter((str(row[0]), str(row[1]), str(row[2])) for row in connection.execute(
+        "SELECT start_utc, end_utc, zone FROM times WHERE unit_id = ?", (unit_id,)))
+    return min((start for start, _end, _zone in (held - left_out).elements()), default="")
 
 
 def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str, excluded: Exclusion | None) -> None:
@@ -323,6 +335,7 @@ def _collect(
             raise search.no_index_yet(root)
         pages: search._Pages = {}
         stamps: dict[str, str] = {}
+        left_out: dict[int, Counter[_Time]] = {}
         rows = connection.execute(
             "SELECT units.*, times.start_utc, times.end_utc, times.zone AS time_zone "
             "FROM times JOIN units ON units.id = times.unit_id"
@@ -336,16 +349,22 @@ def _collect(
             if not search._visible(scope, unit["path"]):
                 continue
             page_zone = _page_zone(row["page_zone"], config)
-            matched = bool(_matching_lines(unit["text"], when, config, page_zone))
             # The whole unit first: what the owner took back is told by its lines in the page.
             part = search._in_time_order(connection, unit)
             if part is None:
                 continue
+            text = unit["text"]
             if "before" in part:
-                # The time of a line that is not shown neither brings its unit in nor dates its page.
-                shown, left_out = (_starts(part[name], page_zone, config) for name in ("text", "before"))
-                if row["start_utc"] in left_out and row["start_utc"] not in shown:
+                # As if the lines left out for an exclusion were gone: the time of such a line neither brings
+                # its unit in nor dates its page. A row of the index is one line's time, so one row goes for
+                # each such line, told by the whole of its time: a shown line may start at the same instant.
+                gone, text = _apart(unit, part["before"])
+                times = left_out.setdefault(int(row["id"]), _times_of(gone, page_zone, config))
+                time = (row["start_utc"], row["end_utc"], row["time_zone"])
+                if times[time] > 0:
+                    times[time] -= 1
                     continue
+            matched = bool(_matching_lines(text, when, config, page_zone))
             if matched:
                 part = {**part, "text": "\n".join(_matching_lines(part["text"], when, config, page_zone))}
             if not part["text"].strip():

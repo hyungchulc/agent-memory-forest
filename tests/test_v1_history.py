@@ -609,6 +609,40 @@ class TimelineExclusionTests(ExclusionTestCase):
         self.soak(*self.LATER[2:], excluded=None)
         self.assertEqual(order(), ([vent, SOAK], [vent, SOAK]))
 
+    def test_a_line_that_is_not_shown_does_not_lend_its_time_to_one_that_starts_with_it(self) -> None:
+        # A month and the first instant of that month start together and are two times. The month is from
+        # before the exclusion and reaches into the days asked for; the instant is shown and lies before them.
+        vent = SOAK.replace("soak", "vent")
+        (self.root / vent).write_text(_soak_leaf(("2042-05-11", "10 minutes")).replace("soak", "vent")
+                                      .replace("Soak", "Vent"), encoding="utf-8")
+        month = "- [superseded 2042-05-13] 2042-05 America/Halifax — Juno set the soak time to 1 hour.\n"
+        instant = "- 2042-05-01 00:00 America/Halifax — Juno opened the kiln log.\n"
+        change = '- 2042-05-13 — soak time: was "Soak time: 1 hour.", now "Soak time: 2 hours.". Why: Juno said so.\n'
+        left_out = NOT_KEPT.format(day="2042-05-14")
+        days = "2042-05-10..2042-05-25"
+
+        def asked(*lines: str, record: str) -> tuple[list, list, list]:
+            """Of the two leaves: their order, the first when one page is asked for, and why and what each tells."""
+            text = _soak_leaf(("2042-05-13", "2 hours")).replace("## Timeline\n\n", "## Timeline\n\n" + "".join(lines))
+            (self.root / SOAK).write_text(text + record, encoding="utf-8")
+            search.build(self.root)
+            found = [page for page in timeline.query(self.root, days)["results"] if page["path"] in (SOAK, vent)]
+            first = [page["path"] for page in timeline.query(self.root, days, limit=1)["results"]]
+            told = [(page["path"], page["why"], [section["text"] for section in page["sections"]]) for page in found]
+            return [page["path"] for page in found], first, told
+
+        # With no exclusion the month is part of the course of things, and the soak leaf comes first by it.
+        self.assertEqual(asked(month, instant, record=change)[:2], ([SOAK, vent], [SOAK]))
+        without = asked(instant, record=left_out)
+        self.assertEqual(without[:2], ([vent, SOAK], [vent]))
+        # With the month and its change above an exclusion the answer is that of the page without them: the
+        # same order, the same first page, the same reasons and the same lines.
+        self.assertEqual(asked(month, instant, record=change + left_out), without)
+        self.assertNotIn("1 hour", str(without))
+        # A subject's timeline dates the leaf by the instant, which it shows, not by the month.
+        in_order = [page["path"] for page in timeline.subject(self.root, "kiln-two")["results"] if page["path"] in (SOAK, vent)]
+        self.assertEqual(in_order, [SOAK, vent])
+
     def test_a_line_superseded_on_the_day_of_the_exclusion_is_left_out_of_a_timeline(self) -> None:
         self.soak(*self.VALUES, excluded="2042-05-20", after=1)
         shown = self.of_subject()
