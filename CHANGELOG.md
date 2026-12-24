@@ -19,6 +19,14 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   - In the JSON answer a superseded part is a section with a `status` and a `pointer`. A current section
     still has neither. A program that takes the text of every section as current should skip those with a
     `status`.
+- The rule list comes along in the cases 1.0.0b5 missed (contract, section 5). A read of a part of a leaf that
+  is its whole subject also shows the leaf's own `## Rules`. The leaves of a subject that was promoted to a
+  tree of its own show the list on that tree's page: the registry says whose tree it is, where 1.0.0b5 looked
+  for an `entity:` line that only an agent's tree page has. A leaf that becomes a branch hands its current
+  rule list to the new board and keeps its own lines as evidence. The rules of a retracted or superseded leaf
+  are not shown or handed on as current. The upkeep code `rule_not_listed` knows such trees too. It still
+  checks citations, not the meaning of the lines: a list handed on whose lines cite only the daily record may
+  need the leaf added as a source.
 - The index is the same: this needs no rebuild.
 
 ## 1.0.0b5 - 2026-12-24

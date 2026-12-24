@@ -549,6 +549,34 @@ def _promote_to_branch(plan: Plan, ref: SubjectRef, why: str) -> None:
         about = [f"{ref.name} ({ref.type})." + (f" Aliases: {'; '.join(ref.line.aliases)}." if ref.line.aliases else "")]
         plan.write(board, board_text(board, entity=subject_id, title=ref.name, about=about))
         plan.make_dir(folder)
+    # The registered leaf held the subject's current list before promotion.
+    # Carry its explicit Rules to the new home without inferring rules from other material.
+    if plan.exists(ref.home):
+        home = parse_page(plan.read(ref.home))
+        # Whole-page history is evidence, not current owner rules.
+        rules = None if home.field("status").strip() else home.section("Rules")
+        if rules and rules.body().strip():
+            target = parse_page(plan.read(board))
+            existing = target.section("Rules")
+            if existing is None:
+                existing = target.add_section("Rules", before="Leaves")
+            # Preserve multi-line rule items, blank lines and order; append_item
+            # would interleave the continuations of adjacent list items.
+            if existing.body().strip() != rules.body().strip():
+                ending = target.ending()
+                if existing.body().strip():
+                    if existing.lines[-1].strip():
+                        existing.lines.append(ending)
+                else:
+                    existing.lines[:] = [ending]
+                copied = list(rules.lines)
+                while copied and not copied[0].strip():
+                    copied.pop(0)
+                existing.lines.extend(split_line_ending(line)[0] + ending for line in copied)
+                if existing.lines[-1].strip():
+                    existing.lines.append(ending)
+                plan.update(board, target.render())
+                plan.record_provenance(board, f"Rule list came from the leaf `{ref.home}`", why)
     _gather_into(plan, subject_id, [path for path in sources if not path.startswith(folder + "/")], folder,
                  operation="promote", why=why)
     plan.replace_subject(plan.subject(subject_id), replace(plan.subject(subject_id).line, level="branch", home=board))
