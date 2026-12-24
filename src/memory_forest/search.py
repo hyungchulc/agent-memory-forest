@@ -2625,12 +2625,13 @@ def query(
 ) -> dict[str, Any]:
     """Registry names first, then words, then vectors when a provider is registered.
 
-    What the forest holds now is what a search answers with. A superseded or retracted page, a
-    ``[superseded …]`` line, and what an ``## Update record`` says a statement was or what was taken out
-    are history: they are left out, and a section some of whose lines were left out counts them by status
-    in ``history``. ``include_history`` brings them back, each as a section of its own; every section then
-    says its ``status`` (``active``, ``superseded`` or ``retracted``) and a superseded one its ``pointer``,
-    the page or record where the current statement is.
+    What the forest holds now is what a search answers with, and what alone finds and orders its pages.
+    Under a page's current sections follow the parts of it that say what it was before (``_with_past``):
+    each is a section of its own with ``status`` ``superseded`` and a ``pointer`` to the page or record
+    where the current statement is. What was retracted is left out. A section some of whose lines were left
+    out counts them by status in ``history``. ``include_history`` returns every matching part of the
+    history, what was retracted included, ranked by its own words; every section then says its ``status``
+    (``active``, ``superseded`` or ``retracted``).
     """
     safe = require_real_root(root)
     config = config or load_config(safe)
@@ -2651,12 +2652,16 @@ def query(
             raise no_index_yet(safe)
         # An error of SQLite is decided by ``_checked_read``; ``index_protocol`` goes to the loop below,
         # which alone decides whether time is left.
-        pages: dict[str, dict[str, Any]] = {}
+        pages: _Pages = {}
         _add_alias_hits(connection, pages, words, built, scope, include_history)
         _add_word_hits(connection, pages, words, scope, include_history)
         vector_note = _add_vector_hits(connection, pages, words, config, scope, include_history)
-        found = list(pages.values()) if wanted is None else narrow(safe, pages.values(), wanted)
-        ordered = sorted(found, key=lambda item: (item["tier"], -item["score"], item["path"]))[:limit]
+        found = [page for (_path, past), page in pages.items() if not past]
+        if wanted is not None:
+            found = narrow(safe, found, wanted)
+        ordered = sorted(found, key=_rank)[:limit]
+        if wanted is None and not include_history:
+            ordered = _with_past(ordered, pages, limit)
         payload = _envelope(scope, ordered, vectors=vector_note, question=words, root=safe)
         if include_history:
             payload["include_history"] = True
@@ -2915,7 +2920,12 @@ RETRACTED = "retracted"
 # What a leaf's ``status:`` says of the whole page (contract, section 4).
 PAGE_STATUSES = frozenset({SUPERSEDED, RETRACTED})
 _PAGE_KINDS = frozenset({"head", "section", "entry"})
-_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded \d{4}-\d{2}-\d{2}\] ")
+_SUPERSEDED_LINE_RE = re.compile(r"[ \t]*- \[superseded (\d{4}-\d{2}-\d{2})\] ")
+# How many superseded parts a search shows under one page, after what the page says now.
+PAST_SHOWN = 3
+# The pages a search has found, by path. What a page used to say is kept apart from what it says now
+# (True: it is the page's past), so that it neither finds nor lifts the page.
+_Pages = dict[tuple[str, bool], dict[str, Any]]
 
 
 def page_status(page: Any) -> tuple[str, str]:
@@ -2937,15 +2947,16 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     ``[superseded YYYY-MM-DD]`` and the lines indented under it; in ``## Update record`` a change line,
     whose ``was "…"`` is the statement the page no longer makes; and there a removal or an exclusion line
     (``removed "…"``, ``not kept: …``), which names what was taken out. A superseded part points to where
-    the current statement or its record is. A lane's turn and a daily block are the raw record: they are
-    never split.
+    the current statement or its record is. ``changed`` is the day of the change and its line, which orders
+    the changes of one day, and ``quotes`` the statements a record line quotes; a page that is history whole
+    has neither. A lane's turn and a daily block are the raw record: they are never split.
     """
     text, first = unit["text"], unit["line_start"]
     if unit["kind"] not in _PAGE_KINDS:
         return text, []
     if unit["status"] in PAGE_STATUSES:
-        whole = {"line_end": unit["line_end"], "line_start": first, "pointer": unit["pointer"],
-                 "status": unit["status"], "text": text}
+        whole = {"changed": ("", 0), "line_end": unit["line_end"], "line_start": first,
+                 "pointer": unit["pointer"], "quotes": (), "status": unit["status"], "text": text}
         return "", [whole]
     path = unit["path"]
     in_record = unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold()
@@ -2966,20 +2977,23 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         kept.extend(blank)
         blank = []
         under = None
-        status = pointer = ""
-        if _SUPERSEDED_LINE_RE.match(line):
+        status = pointer = day = ""
+        quotes: tuple[str, ...] = ()
+        superseded = _SUPERSEDED_LINE_RE.match(line)
+        if superseded:
             status, pointer, under = SUPERSEDED, f"{path}#{layout.slugify(RECORD_SECTION)}", indent
+            day = superseded[1]
         elif in_record:
             record = RecordLine.match(line)
             if record is not None and record.was is not None and record.now is not None:
-                status, pointer = SUPERSEDED, path
+                status, pointer, day, quotes = SUPERSEDED, path, record.date, (record.was, record.now)
             elif record is not None and (record.removed is not None or record.not_kept is not None):
-                status = RETRACTED
+                status, day, quotes = RETRACTED, record.date, (record.removed or "",)
         if not status:
             kept.append(line)
             continue
-        parts.append({"line_end": first + offset, "line_start": first + offset, "pointer": pointer,
-                      "status": status, "text": line})
+        parts.append({"changed": (day, first + offset), "line_end": first + offset, "line_start": first + offset,
+                      "pointer": pointer, "quotes": quotes, "status": status, "text": line})
     kept.extend(blank)
     return "\n".join(kept), parts
 
@@ -3018,31 +3032,97 @@ def _current_text(unit: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]
 
 
 def _parts(unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
-    """What a matched unit can answer with: its current text, then (when ``history`` is asked for) its history.
+    """What a matched unit can answer with: its current text, then what it used to say, all of it when
+    ``history`` is asked for (else ``_superseded_parts``).
 
-    The current part keeps the unit's address and lines. When history is left out, it counts what was
-    left out by status, so the caller can see there is more to ask for. A unit left with nothing but its
-    heading has no current part.
+    The current part keeps the unit's address and lines, and names the unit's whole history in ``old``, so
+    that what an answer leaves out can be counted. A unit left with nothing but its heading has no current
+    part.
     """
     current, old = _current_text(unit)
     found: list[dict[str, Any]] = []
     if current is not None:
-        part = {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "",
-                "status": ACTIVE, "text": current}
-        if old and not history:
-            part["history"] = {
-                status: sum(1 for item in old if item["status"] == status)
-                for status in (RETRACTED, SUPERSEDED) if any(item["status"] == status for item in old)
-            }
-        found.append(part)
-    if history:
-        found.extend(old)
-    return found
+        found.append({"line_end": unit["line_end"], "line_start": unit["line_start"], "old": old,
+                      "pointer": "", "status": ACTIVE, "text": current})
+    return found + (old if history else _superseded_parts(old))
+
+
+def _superseded_parts(old: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The history a search shows unasked: what was superseded, and nothing the owner took back.
+
+    A record keeps its change lines when a statement they quote is retracted, so a change line stays out
+    once a ``removed "…"`` line of the same record quotes the same words. The record of a superseded leaf is
+    one part, and stays out when it names something taken out. A line whose ``was`` is empty tells no older
+    value.
+    """
+    taken = [set(_tokens(quote)) for part in old if part["status"] == RETRACTED for quote in part["quotes"]]
+    shown = []
+    for part in old:
+        if part["status"] != SUPERSEDED:
+            continue
+        if part["quotes"]:
+            quoted = [set(_tokens(quote)) for quote in part["quotes"]] if taken else []
+            left_out = not part["quotes"][0] or any(
+                one and other and (one <= other or other <= one) for one in taken for other in quoted)
+        else:
+            lines = [RecordLine.match(line) for line in part["text"].split("\n")]
+            left_out = any(line and (line.removed is not None or line.not_kept is not None) for line in lines)
+        if not left_out:
+            shown.append(part)
+    return shown
+
+
+def _rank(page: dict[str, Any]) -> tuple[int, int, str]:
+    return page["tier"], -page["score"], page["path"]
+
+
+def _with_past(ordered: list[dict[str, Any]], pages: _Pages, limit: int) -> list[dict[str, Any]]:
+    """``ordered``, the pages found for what they say now, each followed by what it used to say; then, while
+    ``limit`` has room, the pages found only for what they used to say."""
+    past = {path: page["sections"] for (path, is_past), page in pages.items() if is_past}
+    only_past = sorted((pages[path, True] for path in past if (path, False) not in pages), key=_rank)
+    return [_show_past(page, page["sections"], past.get(page["path"], [])) for page in ordered] + [
+        _show_past(page, [], page["sections"]) for page in only_past[: limit - len(ordered)]
+    ]
+
+
+def _show_past(page: dict[str, Any], current: list[dict[str, Any]], past: list[dict[str, Any]]) -> dict[str, Any]:
+    """``page`` with its ``current`` sections and after them, of its ``past``, ``PAST_SHOWN`` parts at most.
+
+    First come the parts that share the most words with the question, then the newest change. A part that
+    shares fewer than half of the words the page's best current section shares does not come: a "to" in
+    common is no reason to show a line. A change is shown once: a ``[superseded …]`` line gives way to the
+    record line of the same day, which says what was, what is and why. What is left out is counted by status
+    in ``history``.
+    """
+    floor = (max((section["shared"] for section in current), default=0) + 1) // 2
+    past = [section for section in past if section["shared"] >= floor]
+    recorded = {section["part"]["changed"][0] for section in past if section["part"]["pointer"] == page["path"]}
+
+    def repeats_the_record(part: dict[str, Any]) -> bool:
+        return (part["status"] == SUPERSEDED and part["pointer"] != page["path"]
+                and part["changed"][0] in recorded)
+
+    past = sorted((section for section in past if not repeats_the_record(section["part"])),
+                  key=lambda section: (section["shared"], section["part"]["changed"]), reverse=True)
+    shown, cut = past[:PAST_SHOWN], past[PAST_SHOWN:]
+    lines = {section["line_start"] for section in shown}
+    for section in current:
+        old = section["part"]["old"]
+        left = [part["status"] for part in old if part["line_start"] not in lines and not repeats_the_record(part)]
+        if left:
+            section["history"] = {status: left.count(status) for status in sorted(set(left))}
+        cut = [item for item in cut if item["part"] not in old]
+    if cut:
+        # Their unit has no current section in the answer to count them on.
+        shown[-1]["history"] = {SUPERSEDED: len(cut)}
+    why = page["why"] if current else list(dict.fromkeys(why for section in shown for why in section["why"]))
+    return {**page, "sections": [*current, *shown], "why": why}
 
 
 def _add_alias_hits(
     connection: sqlite3.Connection,
-    pages: dict[str, dict[str, Any]],
+    pages: _Pages,
     question: str,
     built: registry_mod.Registry,
     scope: Scope,
@@ -3087,7 +3167,7 @@ def _add_alias_hits(
 
 def _attach(
     connection: sqlite3.Connection,
-    pages: dict[str, dict[str, Any]],
+    pages: _Pages,
     spec: str,
     scope: Scope,
     why: str,
@@ -3117,7 +3197,7 @@ def _attach(
 
 def _add_word_hits(
     connection: sqlite3.Connection,
-    pages: dict[str, dict[str, Any]],
+    pages: _Pages,
     question: str,
     scope: Scope,
     history: bool = False,
@@ -3161,11 +3241,12 @@ def _add_word_hits(
         for part in _parts(unit, history):
             # The heading names the section's current text; a part of its history answers for its own words.
             where = part["text"] if part["status"] != ACTIVE else unit["heading"] + "\n" + part["text"]
-            matched = [token for token in tokens if _token_in(token, where)]
+            haystack = normalize_name(where)
+            matched = [token for token in tokens if _token_in(token, haystack)]
             if not matched:
                 continue
             _add_row(pages, unit, part, "words: " + ", ".join(matched), tier=1, score=len(matched), scope=scope,
-                     history=history)
+                     history=history, shared=len(set(matched)))
 
 
 def _run_start_ids(connection: sqlite3.Connection, tokens: Sequence[str], *, trigram: bool) -> set[int]:
@@ -3217,15 +3298,15 @@ def _units_by_id(connection: sqlite3.Connection, ids: Iterable[int]) -> list[sql
 
 def _add_vector_hits(
     connection: sqlite3.Connection,
-    pages: dict[str, dict[str, Any]],
+    pages: _Pages,
     question: str,
     config: Config,
     scope: Scope,
     history: bool = False,
 ) -> str:
     """Rank by vectors. A unit's current part is scored by the vector of its current text alone, so what a
-    page no longer says never lifts what it says now. Its history, when ``history`` is asked for, is
-    scored by the vector of the unit's whole text."""
+    page no longer says never lifts what it says now; what was superseded in it comes with it. Its history,
+    when ``history`` is asked for, is scored by the vector of the unit's whole text."""
     if config.embeddings.provider == "none":
         return "off"
     provider = embeddings.get(config.embeddings.provider)
@@ -3272,7 +3353,7 @@ def _add_vector_hits(
         if not _visible(scope, unit["path"]):
             continue
         for part in _parts(unit, history):
-            score = (current_scores if part["status"] == ACTIVE else history_scores).get(unit_id)
+            score = (history_scores if history and part["status"] != ACTIVE else current_scores).get(unit_id)
             if score is None:
                 continue
             _add_row(pages, unit, part, f"vector: {score:.2f}", tier=2, score=int(score * 100), scope=scope,
@@ -3281,7 +3362,7 @@ def _add_vector_hits(
 
 
 def _add_row(
-    pages: dict[str, dict[str, Any]],
+    pages: _Pages,
     unit: dict[str, Any],
     part: dict[str, Any],
     why: str,
@@ -3290,14 +3371,17 @@ def _add_row(
     score: int,
     scope: Scope,
     history: bool = False,
+    shared: int = 0,
 ) -> None:
     """One part of a matched unit (``_parts``) as a section of its page. A part of a unit's history is a
-    section of its own: it has the unit's address and its own lines."""
+    section of its own: it has the unit's address and its own lines. ``shared`` is how many words of the
+    question the part holds."""
     tree = unit["tree"] or (unit["agent"] if unit["agent"] in scope.trees else "")
-    page = pages.get(unit["path"])
+    at = unit["path"], part["status"] != ACTIVE and not history
+    page = pages.get(at)
     if page is None:
         page = {"path": unit["path"], "score": score, "sections": [], "tier": tier, "tree": tree, "why": []}
-        pages[unit["path"]] = page
+        pages[at] = page
     page["tier"] = min(page["tier"], tier)
     page["score"] = max(page["score"], score)
     if tree and not page["tree"]:
@@ -3313,6 +3397,8 @@ def _add_row(
             "kind": unit["kind"],
             "line_end": part["line_end"],
             "line_start": part["line_start"],
+            "part": part,
+            "shared": 0,
             "text": part["text"],
             "tree": tree,
             "why": [],
@@ -3321,9 +3407,8 @@ def _add_row(
             section["status"] = part["status"]
             if part["pointer"]:
                 section["pointer"] = part["pointer"]
-        elif part.get("history"):
-            section["history"] = part["history"]
         page["sections"].append(section)
+    section["shared"] = max(section["shared"], shared)
     if why not in section["why"]:
         section["why"].append(why)
     if why not in page["why"]:
@@ -3455,8 +3540,8 @@ def _tokens(question: str) -> list[str]:
 _UNSPACED_RE = re.compile(r"[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff]")
 
 
-def _token_in(token: str, text: str) -> bool:
-    haystack = normalize_name(text)
+def _token_in(token: str, haystack: str) -> bool:
+    """Whether a word of ``_tokens`` stands in ``haystack``, a text as ``normalize_name`` writes it."""
     if _CJK_RE.search(token) or _UNSPACED_RE.search(token):
         return token in haystack
     return _contains_name(haystack, token)

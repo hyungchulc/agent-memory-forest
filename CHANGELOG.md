@@ -2,6 +2,25 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
+## Unreleased
+
+- A search shows what changed. An answer still rests on what the forest states now, and after a page's
+  current sections come up to three of its superseded parts that bear on the question, each marked
+  `superseded` with where the current statement stands. Since 1.0.0b2 they were left out unless history was
+  asked for, so an agent asked about something that had changed twice saw the last value and not that it had
+  changed. This holds for `forest search` and `memory_search` alike:
+  - The pages that match now, and their order, are the same as before. A page that matches only by what it
+    used to state, a superseded leaf among them, comes after them, inside the limit.
+  - A change is shown once: its record line, which says what was, what is and why, stands for the
+    `[superseded …]` Timeline line of the same day.
+  - What was retracted is still left out, and so is a change line that quotes it. `history` counts what was
+    not shown.
+  - `--include-history` and `include_history` answer as before.
+  - In the JSON answer a superseded part is a section with a `status` and a `pointer`. A current section
+    still has neither. A program that takes the text of every section as current should skip those with a
+    `status`.
+- The index is the same: this needs no rebuild.
+
 ## 1.0.0b5 - 2026-12-24
 
 - One rule list for each subject. A board's `## Rules` is now the complete, current list of the rules the

@@ -43,17 +43,19 @@ class SweepCase(HistoryTestCase):
 class TextUnderASupersededLine(SweepCase):
     def test_a_paragraph_of_a_superseded_item_after_a_blank_line_is_history_too(self) -> None:
         """contract, section 4, Changes: "a [superseded YYYY-MM-DD] Timeline line, with the lines under it"
-        is left out of a default search. A second paragraph of the same list item (a blank line, then a
-        line indented under the item) is still returned as current text."""
+        is history. A second paragraph of the same list item (a blank line, then a line indented under the
+        item) was still returned as current text."""
         self.edit(SETTINGS, SUPERSEDED_LINE,
                   SUPERSEDED_LINE + "\n  The zorblat schedule held it there through the first winter.\n")
         search.build(self.root)
         self.assertEqual(self.lint_hits(), [])
         default = search.query(self.root, "zorblat")
-        self.assertEqual([(path, section["address"]) for path, section in _sections(default)], [])
+        self.assertEqual([(path, section["address"], section.get("status")) for path, section in _sections(default)],
+                         [(SETTINGS, f"{SETTINGS}#timeline", "superseded")])
+        self.assertTrue(_texts(default).startswith("- [superseded 2042-05-14]"))
         code, out, _err = self.cli("search", "zorblat")
         self.assertEqual(code, 0)
-        self.assertNotIn("zorblat", out)
+        self.assertIn(f"[superseded, now in {SETTINGS}#update-record]", out)
 
     def test_with_history_that_paragraph_is_part_of_the_superseded_line(self) -> None:
         self.edit(SETTINGS, SUPERSEDED_LINE,

@@ -1,4 +1,4 @@
-"""What a search leaves out unless history is asked for, and retraction at the owner's word.
+"""What a search answers with (what holds now, then what it was before, marked), and retraction at the owner's word.
 
 The pottery studio, Juno, Kiln Two and the bots are invented (the synthetic forest of ``examples/``).
 Nothing here is a real person, studio or transcript.
@@ -59,6 +59,45 @@ superseded_by: {SETTINGS}
 
 - up: [[03 mtm/studio/kiln-two|kiln-two MTM]]
 """
+SOAK = "04 stm/studio/kiln-two/soak.md"
+SOAK_QUESTION = "how long is the soak time"
+
+
+def _soak_leaf(*values: tuple[str, str], recorded: int | None = None) -> str:
+    """A leaf whose one value changed on each day given: the last one holds, the others are superseded.
+    ``recorded`` is how many of the changes, the newest ones, the record still holds (all without it)."""
+    timeline, record = [], []
+    for number, (day, value) in enumerate(values):
+        mark = f"[superseded {values[number + 1][0]}] " if number + 1 < len(values) else ""
+        timeline.append(f"- {mark}{day} America/Halifax — Juno set the soak time to {value}.\n")
+        if number:
+            record.append(f'- {day} — soak time: was "Soak time: {values[number - 1][1]}.", '
+                          f'now "Soak time: {value}.". Why: Juno said so in the studio chat.\n')
+    if recorded is not None:
+        record = record[len(record) - recorded:]
+    return f"""---
+entity: kiln-two
+subtopic: soak
+kind: rule
+about: none
+timezone: America/Halifax
+updated_at: {values[-1][0]}
+---
+
+# Kiln Two soak time
+
+- Soak time: {values[-1][1]}.
+
+## Timeline
+
+{"".join(timeline)}
+## Links
+
+- up: [[03 mtm/studio/kiln-two|kiln-two MTM]]
+
+## Update record
+
+{"".join(record)}"""
 
 
 def _sections(payload: dict) -> list[tuple[str, dict]]:
@@ -67,6 +106,19 @@ def _sections(payload: dict) -> list[tuple[str, dict]]:
 
 def _texts(payload: dict) -> str:
     return "\n".join(section["text"] for _path, section in _sections(payload))
+
+
+def _marks(payload: dict, *, of: str | None = None) -> list[tuple]:
+    """Each superseded part of an answer: its page, its first line, where the current statement stands."""
+    return [(path, section["lines"][0], section["pointer"]) for path, section in _sections(payload)
+            if section.get("status") == "superseded" and of in (None, path)]
+
+
+def _current(payload: dict) -> list[dict]:
+    """The answer without its superseded parts, and without the pages that hold nothing else."""
+    pages = [{**page, "sections": [section for section in page["sections"] if "status" not in section]}
+             for page in payload["results"]]
+    return [page for page in pages if page["sections"]]
 
 
 def _search_call(arguments: dict) -> dict:
@@ -108,44 +160,93 @@ class HistoryTestCase(ForestTestCase):
 
 
 class SearchHistoryTests(HistoryTestCase):
-    """Negative recall: what the forest no longer says does not answer a search that did not ask for it."""
+    """What a page used to say never stands for what it says now: it comes after it, marked."""
 
     def setUp(self) -> None:
         super().setUp()
         (self.root / OLD).write_text(OLD_LEAF, encoding="utf-8")
         search.build(self.root)
 
-    def test_a_default_search_never_returns_a_superseded_line_or_a_records_old_value(self) -> None:
-        # Cone 6 (1,222 °C) stands only in a `[superseded …]` Timeline line and in a record's `was "…"`.
+    def test_an_old_value_alone_is_found_marked_with_where_the_current_one_stands(self) -> None:
+        # Cone 6 (1,222 °C) stands only in a `[superseded …]` Timeline line and in a record's `was "…"`. The
+        # record line says what was, what is and why, so it stands for the Timeline line of the same day.
+        expected = [(SETTINGS, self.line_of(SETTINGS, "- 2042-05-14 — glaze firing limit"), SETTINGS)]
         found = search.query(self.root, "1,222")
-        self.assertEqual(found["results"], [])
         self.assertNotIn("include_history", found)
+        self.assertEqual((_current(found), _marks(found)), ([], expected))
+        self.assertEqual(found["results"][0]["why"], ["words: 1,222"])
+        self.assertIn('was "Glaze loads: cone 6 (1,222 °C).", now "Glaze loads: cone 5 (1,196 °C)', _texts(found))
         code, out, _err = self.cli("search", "1,222", "--json")
-        self.assertEqual((code, json.loads(out)["results"]), (0, []))
+        self.assertEqual((code, _marks(json.loads(out))), (0, expected))
         failed, body = self.tool({"words": "1,222"})
-        self.assertFalse(failed)
-        self.assertEqual(body["results"], [])
+        self.assertEqual((failed, _marks(body)), (False, expected))
 
-    def test_a_default_search_never_returns_a_superseded_leaf(self) -> None:
-        self.assertEqual(search.query(self.root, "quillmark")["results"], [])
+    def test_a_superseded_leaf_is_found_marked_with_its_successor(self) -> None:
+        found = search.query(self.root, "quillmark")
+        self.assertEqual([(path, pointer) for path, _line, pointer in _marks(found)], [(OLD, SETTINGS)])
+        self.assertEqual(_current(found), [])
         failed, body = self.tool({"words": "quillmark"})
-        self.assertEqual((failed, body["results"]), (False, []))
+        self.assertEqual((failed, _marks(body)), (False, _marks(found)))
         code, out, _err = self.cli("search", "quillmark")
         self.assertEqual(code, 0)
-        self.assertNotIn("quillmark", out)
-        self.assertNotIn(OLD, out)
+        self.assertIn(f"[superseded, now in {SETTINGS}]", out)
 
-    def test_the_current_statement_is_returned_without_the_history_beside_it(self) -> None:
+    def test_a_page_found_only_for_what_it_used_to_say_comes_after_every_current_one(self) -> None:
+        question = "the quillmark schedule of the first winter"
+        every = search.query(self.root, question, limit=50)["results"]
+        current = len(_current({"results": every}))
+        # It shares more words with the question than any other page does, and it is still the last.
+        self.assertEqual([page["path"] for page in every[current:]], [OLD])
+        self.assertGreater(current, 1)
+        for limit, last in ((current, every[-2]["path"]), (current + 1, OLD)):
+            with self.subTest(limit=limit):
+                self.assertEqual(search.query(self.root, question, limit=limit)["results"][-1]["path"], last)
+
+    def test_the_current_statement_comes_first_and_the_old_one_after_it_marked(self) -> None:
         found = search.query(self.root, "glaze loads cone 5")
-        by_address = {section["address"]: section for _path, section in _sections(found)}
-        current = by_address[f"{SETTINGS}#timeline"]
-        self.assertIn("cone 5 (1,196 °C)", current["text"])
-        self.assertNotIn("1,222", _texts(found))
-        self.assertNotIn("superseded", _texts(found))
-        # What was left out is counted, so the caller knows there is history to ask for.
-        self.assertEqual(current["history"], {"superseded": 1})
-        self.assertNotIn("status", current)
-        self.assertNotIn(f"{SETTINGS}#update-record", by_address)
+        sections = [section for path, section in _sections(found) if path == SETTINGS]
+        self.assertEqual([section.get("status") for section in sections], [None, None, "superseded"])
+        self.assertEqual([section["address"] for section in sections],
+                         [f"{SETTINGS}#head", f"{SETTINGS}#timeline", f"{SETTINGS}#update-record"])
+        self.assertNotIn("1,222", sections[0]["text"] + sections[1]["text"])
+        self.assertIn("cone 5 (1,196 °C)", sections[1]["text"])
+        self.assertIn('was "Glaze loads: cone 6 (1,222 °C)."', sections[2]["text"])
+        # Nothing was left out: the superseded Timeline line would tell the same change again.
+        self.assertTrue(all("history" not in section for section in sections))
+
+    def test_history_neither_finds_nor_orders_what_is_current(self) -> None:
+        """The same questions to the forest without its history lines: the same pages, in the same order, for the
+        same reasons, with the same current text."""
+        (self.root / SOAK).write_text(_soak_leaf(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"),
+                                                 ("2042-05-20", "3 hours")), encoding="utf-8")
+        search.build(self.root)
+        questions = ("what cone do glaze loads fire to", "glaze loads cone 6 1,222", "the big kiln", SOAK_QUESTION,
+                     "soak time 1 hour", "quillmark schedule of the first winter", "Juno set the limit")
+        answers = {(question, limit): search.query(self.root, question, limit=limit)
+                   for question in questions for limit in (2, 50)}
+        self.assertTrue(all(_marks(answers[question, 50]) for question in questions))
+        (self.root / OLD).unlink()
+        for page in (self.root / "04 stm").rglob("*.md"):
+            lines = page.read_text(encoding="utf-8").splitlines(keepends=True)
+            page.write_text("".join(line for line in lines if not line.startswith("- [superseded ")
+                                    and ': was "' not in line), encoding="utf-8")
+        board = self.root / BOARD
+        board.write_text("".join(line for line in board.read_text(encoding="utf-8").splitlines(keepends=True)
+                                 if ': was "' not in line), encoding="utf-8")
+        search.build(self.root)
+
+        def told(pages: list[dict]) -> list[tuple]:
+            return [(page["path"], page["why"], [(section["address"], section["why"], section["text"])
+                                                 for section in page["sections"]]) for page in pages]
+
+        for (question, limit), answer in answers.items():
+            with self.subTest(question=question, limit=limit):
+                without = search.query(self.root, question, limit=limit)
+                self.assertEqual(told(_current(answer)), told(_current(without)))
+                self.assertLessEqual(len(answer["results"]), limit)
+                # The pages found only for what they used to say stand after all of them.
+                self.assertEqual([page["path"] for page in answer["results"]][:len(_current(answer))],
+                                 [page["path"] for page in _current(answer)])
 
     def test_include_history_returns_it_with_a_status_and_a_pointer(self) -> None:
         found = search.query(self.root, "1,222", include_history=True)
@@ -182,11 +283,94 @@ class SearchHistoryTests(HistoryTestCase):
         self.assertTrue(failed)
         self.assertEqual((body["code"], body["next"]), ("arguments_invalid", "fix"))
 
-    def test_the_cli_says_what_a_default_search_left_out(self) -> None:
+    def test_the_cli_prints_the_old_value_under_the_current_one_with_its_mark(self) -> None:
         code, out, _err = self.cli("search", "glaze loads cone 5")
         self.assertEqual(code, 0)
-        self.assertIn("(history left out: 1 superseded; --include-history shows it)", out)
-        self.assertNotIn("1,222", out)
+        line = self.line_of(SETTINGS, "- 2042-05-14 — glaze firing limit")
+        mark = f"  {SETTINGS}#update-record lines {line}-{line} [superseded, now in {SETTINGS}]\n    - 2042-05-14"
+        self.assertLess(out.index("- Glaze loads: cone 5 (1,196 °C)"), out.index(mark))
+        self.assertNotIn("history left out", out)
+
+    def test_the_tool_and_the_command_give_one_answer(self) -> None:
+        for question in ("glaze loads cone 5", "1,222", "quillmark schedule"):
+            with self.subTest(question=question):
+                failed, body = self.tool({"words": question})
+                code, out, _err = self.cli("search", question, "--as", "studio-hub", "--json")
+                self.assertEqual((failed, code), (False, 0))
+                self.assertTrue(_marks(body))
+                self.assertEqual(json.loads(out)["results"], body["results"])
+
+
+class ChangedMoreThanOnceTests(HistoryTestCase):
+    """A value that changed: the one that holds now, then the earlier ones, marked, each change once."""
+
+    def soak(self, *values: tuple[str, str], recorded: int | None = None) -> list[dict]:
+        (self.root / SOAK).write_text(_soak_leaf(*values, recorded=recorded), encoding="utf-8")
+        search.build(self.root)
+        return [section for path, section in _sections(search.query(self.root, SOAK_QUESTION)) if path == SOAK]
+
+    def told(self, sections: list[dict]) -> list[str]:
+        """What each superseded part of ``sections`` says, by the first words of its line."""
+        return [section["text"].split(" — ")[0] for section in sections if section.get("status") == "superseded"]
+
+    def test_a_value_that_changed_twice_comes_with_both_earlier_ones_newest_first(self) -> None:
+        sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"))
+        self.assertEqual([section.get("status") for section in sections], [None, None, "superseded", "superseded"])
+        for section in sections[:2]:
+            self.assertIn("3 hours", section["text"])
+            self.assertNotIn("1 hour.", section["text"])
+            self.assertNotIn("2 hours", section["text"])
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', sections[2]["text"])
+        self.assertIn('was "Soak time: 1 hour.", now "Soak time: 2 hours."', sections[3]["text"])
+        self.assertEqual([section["pointer"] for section in sections[2:]], [SOAK, SOAK])
+        self.assertTrue(all("history" not in section for section in sections))
+
+    def test_two_changes_of_one_day_come_newest_first(self) -> None:
+        sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-13", "3 hours"))
+        self.assertIn('was "Soak time: 2 hours."', sections[2]["text"])
+        self.assertIn('was "Soak time: 1 hour."', sections[3]["text"])
+        self.assertEqual(len(sections), 4)
+
+    def test_the_timeline_line_is_shown_where_the_record_line_was_trimmed(self) -> None:
+        sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"),
+                             recorded=1)
+        self.assertEqual(self.told(sections), ["- 2042-05-20", "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
+        self.assertEqual(sections[-1]["pointer"], f"{SOAK}#update-record")
+        self.assertTrue(all("history" not in section for section in sections))
+
+    def test_three_parts_a_page_are_shown_and_the_rest_is_counted(self) -> None:
+        days = [("2042-05-01", "1 hour"), ("2042-05-04", "2 hours"), ("2042-05-07", "3 hours"),
+                ("2042-05-10", "4 hours"), ("2042-05-13", "5 hours"), ("2042-05-16", "6 hours")]
+        sections = self.soak(*days)
+        self.assertEqual(self.told(sections), ["- 2042-05-16", "- 2042-05-13", "- 2042-05-10"])
+        # The record holds nothing that is current, so what the limit cut is counted on the last part shown.
+        self.assertEqual([section.get("history") for section in sections], [None, None, None, None, {"superseded": 2}])
+        out = self.cli("search", SOAK_QUESTION)[1]
+        self.assertEqual(out.count("(history left out: 2 superseded; --include-history shows it)"), 1)
+        # Without a record, the Timeline tells the changes, and its current section counts the rest.
+        sections = self.soak(*days, recorded=0)
+        self.assertEqual(self.told(sections), [f"- [superseded {later}] {day} America/Halifax"
+                                               for (day, _), (later, _) in reversed([*zip(days, days[1:])][2:])])
+        self.assertEqual([section.get("history") for section in sections], [None, {"superseded": 2}, None, None, None])
+
+    def test_a_line_that_shares_only_a_common_word_is_not_shown(self) -> None:
+        self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"))
+        page = self.root / SOAK
+        page.write_text(page.read_text(encoding="utf-8") + '- 2042-05-14 — door: was "The door stays shut.", now '
+                        '"The door stays shut to the end.". Why: Juno said so.\n', encoding="utf-8")
+        search.build(self.root)
+        found = search.query(self.root, SOAK_QUESTION)
+        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]), ["- 2042-05-13"])
+        self.assertIn("door stays shut", _texts(search.query(self.root, "door stays shut")))
+
+    def test_a_value_first_set_tells_no_older_one(self) -> None:
+        self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"))
+        page = self.root / SOAK
+        page.write_text(page.read_text(encoding="utf-8") + '- 2042-05-14 — soak time, `about:`: was "", now "none". '
+                        "Why: a soak time names no other subject.\n", encoding="utf-8")
+        search.build(self.root)
+        found = search.query(self.root, SOAK_QUESTION)
+        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]), ["- 2042-05-13"])
 
 
 class RetractTests(HistoryTestCase):
@@ -278,6 +462,49 @@ class RetractTests(HistoryTestCase):
         history = search.query(self.root, "bisque loads unchanged", include_history=True)
         self.assertIn((SETTINGS, "retracted"), {(path, section["status"]) for path, section in _sections(history)})
         self.assert_forest_sound()
+
+    def test_a_change_line_that_quotes_what_was_retracted_is_not_shown_either(self) -> None:
+        glaze = self.line_of(SETTINGS, "- Glaze loads: cone 5")
+        retract.execute(self.root, SETTINGS, lines=f"{glaze}-{glaze}", expect=self.exact_lines(SETTINGS, glaze, glaze + 1),
+                        reason=OWNER_SAID, today=TODAY)
+        # The record still has `was "…cone 6…", now "…cone 5…"`, and cone 5 is what the owner took back. The
+        # superseded Timeline line tells cone 6 without it.
+        found = search.query(self.root, "glaze loads cone")
+        self.assertEqual(_marks(found, of=SETTINGS), [(SETTINGS, self.line_of(SETTINGS, "- [superseded 2042-05-14]"),
+                                                       f"{SETTINGS}#update-record")])
+        change = self.line_of(SETTINGS, "- 2042-05-14 — glaze firing limit")
+        history = search.query(self.root, "glaze loads cone", include_history=True)
+        self.assertIn((SETTINGS, change, SETTINGS), _marks(history))
+        self.assert_forest_sound()
+
+    def test_what_was_retracted_from_a_superseded_leaf_is_not_shown(self) -> None:
+        statement = "Bisque loads: one a week, the zorblat rule."
+        (self.root / OLD).write_text(OLD_LEAF.replace("\n## Links", f"- {statement}\n\n## Links"), encoding="utf-8")
+        search.build(self.root)
+        self.assertEqual([path for path, _line, _pointer in _marks(search.query(self.root, "zorblat"))], [OLD])
+        line = self.line_of(OLD, f"- {statement}")
+        retract.execute(self.root, OLD, lines=f"{line}-{line}", expect=statement, reason=OWNER_SAID, today=TODAY)
+        self.assertEqual(search.query(self.root, "zorblat")["results"], [])
+        self.assertEqual([path for path, _line, _pointer in _marks(search.query(self.root, "quillmark"))], [OLD])
+        self.assertIn("zorblat", _texts(search.query(self.root, "zorblat", include_history=True)))
+
+    def test_a_record_that_names_what_was_taken_out_does_not_show_it(self) -> None:
+        # A change line that quotes the statement taken out among others, and the record of a superseded leaf.
+        (self.root / SOAK).write_text(_soak_leaf(("2042-05-06", "1 hour. The plinket stays shut"),
+                                                 ("2042-05-13", "2 hours")) + "- 2042-05-14 — Kiln Two soak time: "
+                                      f'removed "The plinket stays shut.". Why: {OWNER_SAID}.\n', encoding="utf-8")
+        page = self.root / SOAK
+        page.write_text(page.read_text(encoding="utf-8").replace(
+            "set the soak time to 1 hour. The plinket stays shut.", "set the soak time to 1 hour."), encoding="utf-8")
+        (self.root / OLD).write_text(OLD_LEAF + "\n## Update record\n\n- 2042-02-02 — first limits: not kept: the "
+                                     f"plinket remark. Why: {OWNER_SAID}.\n", encoding="utf-8")
+        search.build(self.root)
+        self.assertEqual(search.query(self.root, "plinket")["results"], [])
+        self.assertEqual({path for path, _section in _sections(search.query(self.root, "plinket", include_history=True))},
+                         {SOAK, OLD})
+        # The superseded Timeline line still tells what the soak time was.
+        self.assertEqual([pointer for _path, _line, pointer in _marks(search.query(self.root, SOAK_QUESTION), of=SOAK)],
+                         [f"{SOAK}#update-record"])
 
     def test_a_new_index_does_not_bring_back_what_was_retracted(self) -> None:
         bisque = self.line_of(SETTINGS, "- Bisque loads: 1,000 °C")
@@ -886,11 +1113,14 @@ class VectorHistoryTests(HistoryTestCase):
     def test_history_does_not_water_down_a_current_statement(self) -> None:
         found = search.query(self.root, _Limits.NOW)
         self.assertEqual(found["results"][0]["path"], SETTINGS)
-        whys = {section["address"]: section["why"] for path, section in _sections(found) if path == SETTINGS}
+        current = {section["address"]: section for section in _current(found)[0]["sections"]}
         # The Timeline section's current line is scored alone: with its superseded line it scored 0.71.
-        self.assertEqual(whys[f"{SETTINGS}#timeline"], ["vector: 1.00"])
-        self.assertNotIn(f"{SETTINGS}#update-record", whys)
-        self.assertNotIn("1,222", _texts(found))
+        self.assertEqual(current[f"{SETTINGS}#timeline"]["why"], ["vector: 1.00"])
+        self.assertNotIn(f"{SETTINGS}#update-record", current)
+        self.assertNotIn("1,222", _texts({"results": _current(found)}))
+        # The superseded line of the section the vector found comes with it, after what is current.
+        line = self.line_of(SETTINGS, "- [superseded 2042-05-14]")
+        self.assertEqual(_marks(found), [(SETTINGS, line, f"{SETTINGS}#update-record")])
 
     def test_history_is_ranked_by_its_own_text_when_it_is_asked_for(self) -> None:
         ranked = self._ranked(_Limits.OLD, include_history=True)

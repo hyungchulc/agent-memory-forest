@@ -724,17 +724,30 @@ process. This package registers none and never opens a network connection. A vec
 section states now, so what it used to state neither raises nor lowers its rank; a section's history is
 ranked by a vector of its own, and only for a search that asks for history.
 
-A search answers with what the forest states now. A leaf with `status: superseded` or `status: retracted`,
-a `[superseded YYYY-MM-DD]` Timeline line with the lines under it, and a line of an `## Update record`
-that quotes what a statement was or what was taken out are history (contract, section 4, Changes): they
-are left out, and a section that lost lines this way says how many (`history` in the JSON answer, one
-line in the printed one). `--include-history` returns them too. Every part of the answer then carries a
-`status` (`active`, `superseded` or `retracted`), and a superseded part a `pointer` to where the current
-statement stands: the successor of a leaf, the page's record for a Timeline line, the page for a record
-line. A section with a current part and a history part is returned as two parts, each with its own
-lines. A raw-lane turn and a daily page are never history. `forest read` and the timelines do not take the
-flag: a read prints a page as written, and a timeline keeps what was superseded, marked, and leaves out
-what was retracted.
+A search answers with what the forest states now, and finds and orders its pages by that alone. A leaf
+with `status: superseded` or `status: retracted`, a `[superseded YYYY-MM-DD]` Timeline line with the lines
+under it, and a line of an `## Update record` that quotes what a statement was or what was taken out are
+history (contract, section 4, Changes). What was superseded follows the current sections of its page:
+
+- At most three superseded parts a page, each a section of its own with `status` `superseded` and a
+  `pointer` to where the current statement stands: the successor of a leaf, the page's record for a
+  Timeline line, the page for a record line. A current section carries no `status`.
+- They share words with the question, or stand in a section that a name or a vector found. Those that share
+  the most words come first, then the newest change. A part that shares fewer than half of the words the
+  page's best current section shares is not shown.
+- A change is shown once: the record line of a day stands for the `[superseded …]` Timeline line of that
+  day. The Timeline line is shown where that record line is gone (a trimmed record).
+- A page that matches only by what it used to state, a superseded leaf among them, comes after every page
+  that matches now, inside `--limit`.
+
+What was retracted is not shown, nor a change line that quotes it. Where history was not shown, the answer
+says how much (`history` in the JSON answer, one line in the printed one): on the section it belongs to, or
+on the last superseded part when only the limit of three cut it. `--include-history` returns every matching
+part of the history, what was retracted included, ranked by its own words, and every part of the answer
+then carries a `status` (`active`, `superseded` or `retracted`). A section with a current part and a history
+part is returned as two parts, each with its own lines. A raw-lane turn and a daily page are never history.
+`forest read` and the timelines do not take the flag: a read prints a page as written, and a timeline keeps
+what was superseded, marked, and leaves out what was retracted.
 
 Results are one per page. Each matching section is printed as written, with why it matched and the lines
 to read. `--as` is the reader. Omit it and the reader is not an agent: shared trees only, and no raw
@@ -764,12 +777,15 @@ forest search "the old oven" --as till-bot
 # trees: bakery
 forest read "04 stm/bakery/ovens/deck-oven.md#head" --as till-bot --lines 1-12
 forest search "the old oven" --as-group bakery-bots --agent till-bot
-forest search "baking temperature" --as till-bot --include-history
+forest search "baking temperature" --as till-bot
 # 04 stm/bakery/ovens/deck-oven.md
-#   04 stm/bakery/ovens/deck-oven.md#head lines 9-12 [active]
+#   why: words: baking, temperature
+#   04 stm/bakery/ovens/deck-oven.md#head lines 9-12
 #   ...
 #   04 stm/bakery/ovens/deck-oven.md#update-record lines 24-24 [superseded, now in 04 stm/bakery/ovens/deck-oven.md]
+#     - 2051-01-01 — Baking temperature: was "201 C", now "202 C". Why: …
 #   ...
+forest search "baking temperature" --as till-bot --include-history   # all of it, and every part with its status
 ```
 
 The answer ends with the trees that produced a result.

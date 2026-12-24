@@ -432,9 +432,11 @@ design's `[embeddings]` table is the switch; there is no separate `[search.embed
 section's vector is made from what it states now. The whole text of a section that carries history is
 embedded apart, and that vector ranks its history only when history is asked for. Results
 are one per page. Each matching section is included as written, with the lines to read and why it
-matched. What a page no longer states (a superseded or retracted leaf, a superseded Timeline line, the
-old value or the removed statement a record line quotes) is left out unless `--include-history` asks for
-it, and is then marked `superseded` or `retracted` (contract, section 4, Changes and Retraction).
+matched. What a page used to state (a superseded leaf, a superseded Timeline line, the old value a record
+line quotes) neither lifts nor lowers what is current: up to three such parts follow the current sections
+of their page, marked `superseded` with where the current statement stands, and a page that matches only by
+them comes last. What was retracted is left out unless `--include-history` asks for it; every matching part
+is then returned with its status (contract, section 4, Changes and Retraction).
 
 `forest read <path>[#address] [--lines A-B] [--as <reader>]` prints that page or section. Numbers are
 starred and sign-in values are masked, as on every other read. A path or address outside the reader's
