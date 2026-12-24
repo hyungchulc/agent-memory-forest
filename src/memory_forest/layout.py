@@ -136,7 +136,7 @@ def board(tree: str, branch: str) -> str:
 def rule_lists(tree: str, branch: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """The pages that can carry the rules of a leaf's subject, with their rule sections (contract, section 5).
 
-    The tree page counts only when the tree is a subject's or an agent's own (it has ``entity:``).
+    The tree page counts only when it is the registered home of a subject or agent.
     """
     return (
         (board(tree, branch), ("Rules",)),

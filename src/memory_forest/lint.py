@@ -557,8 +557,11 @@ def rule_not_listed(forest: ForestView) -> list[Hit]:
         own = any(line.strip() for _number, line in _section_lines(forest, path, "Rules"))
         if page.field("status").strip() or not (own or page.field("kind").strip() == "rule"):
             continue
+        entity = page.field("entity").strip()
+        subject = forest.registry.subject(entity)
         lists = [(home, names) for home, names in layout.rule_lists(info.tree or "", info.branch or "")
-                 if forest.exists(home) and forest.page(home).field("entity").strip() == page.field("entity").strip()]
+                 if forest.exists(home) and (forest.page(home).field("entity").strip() == entity
+                     or (subject and subject["level"] == "tree" and subject["home"] == home))]
         named = {span.text.partition("#")[0] for home, names in lists for name in names
                  for _number, line in _section_lines(forest, home, name) for span in code_spans(line)}
         if lists and path not in named:

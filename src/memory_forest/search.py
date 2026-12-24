@@ -2758,9 +2758,23 @@ def read(
                 "tree": tree if tree in scope.trees else "",
                 "why": ["read"],
             },
-            *_rule_lists(safe, info, config),
+            *_rule_lists(safe, info, config, built),
         ],
     )
+    if info.role is layout.PageRole.LEAF and (address or lines is not None):
+        leaf_page = parse_page(file_text)
+        subject = built.subject(leaf_page.field("entity").strip())
+        if subject and subject["level"] == "leaf" and subject["home"] == path and not leaf_page.field("status").strip():
+            # The rule list of a one-leaf subject is on the requested page itself.
+            # Do not repeat a list the requested span already contains.
+            for unit in units_of(path, file_text, config):
+                if (unit["heading"].casefold() == "rules" and unit["text"].partition("\n")[2].strip()
+                        and not (start <= unit["line_start"] and end >= unit["line_end"])):
+                    payload["results"][0]["sections"].append({
+                        "address": unit["address"], "heading": unit["heading"], "kind": unit["kind"],
+                        "lines": [unit["line_start"], unit["line_end"]], "text": unit["text"], "why": ["rules"],
+                        "status": unit["status"], "pointer": unit["pointer"],
+                    })
     if kept_lines is not None:
         payload["results"][0]["sections"][0]["kept_lines"] = kept_lines
         payload["results"][0]["sections"][0]["source"] = wanted
@@ -2770,7 +2784,7 @@ def read(
     return _provenance(safe, payload)
 
 
-def _rule_lists(root: Path, info: layout.PathInfo, config: Config) -> list[dict[str, Any]]:
+def _rule_lists(root: Path, info: layout.PathInfo, config: Config, built: registry_mod.Registry) -> list[dict[str, Any]]:
     """The rules that go with a leaf, each list whole: its board's, and its tree's when that is a subject's own."""
     if info.role not in (layout.PageRole.LEAF, layout.PageRole.COLLECTION_PAGE):
         return []
@@ -2780,8 +2794,10 @@ def _rule_lists(root: Path, info: layout.PathInfo, config: Config) -> list[dict[
             text, _undecodable = _read_text(layout.resolve(root, path))
         except system.Absent:
             continue
-        if path == layout.tree_page(info.tree or "") and not parse_page(text).field("entity").strip():
-            continue
+        if path == layout.tree_page(info.tree or ""):
+            subject = built.subject(info.tree or "")
+            if not subject or subject["level"] != "tree" or subject["home"] != path:
+                continue
         wanted = {name.casefold() for name in names}
         sections = [
             {**unit, "why": ["rules"]}
