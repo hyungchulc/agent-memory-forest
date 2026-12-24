@@ -20,7 +20,7 @@ einen Ort, und den bestimmen Regeln, nicht der Chat oder der Agent, über den er
 gehört und wann ein Subjekt (subject) so weit gewachsen ist, dass es eigene Seiten bekommt, entscheidet Code,
 kein Modell.
 
-**Status:** Version `1.0.0b5`, eine Beta. Der Befehl
+**Status:** Version `1.0.0b6`, eine Beta. Der Befehl
 `memory-forest` aus 0.3 bleibt daneben installiert ([Archiv](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -38,7 +38,7 @@ lesen Sie zuerst die [WSL2-Anleitung](docs/wsl2.md). Das Paket liegt auf PyPI. D
 installieren Sie sie daher mit einer festgelegten Version oder mit `--pre`:
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b5"
+python -m pip install "agent-memory-forest==1.0.0b6"
 # oder, ohne festgelegte Version:
 python -m pip install --pre agent-memory-forest
 ```
@@ -399,7 +399,7 @@ und zwei Bots, Tagesseiten für zwei Tage und eine Rohspur, etwa vierzig kleine 
 
 ## Status
 
-Agent Memory Forest ist Beta-Software. Die Version in diesem Quellbaum ist 1.0.0b5.
+Agent Memory Forest ist Beta-Software. Die Version in diesem Quellbaum ist 1.0.0b6.
 
 - **Geschrieben:** der Vertrag, das Design, die Anleitungen zu Konzepten und Agenten sowie ein erfundener
   synthetischer Wald, der dem Vertrag folgt.
