@@ -57,7 +57,7 @@ was said close to the original and turns work into short episodes, with pointers
    ```
 
    `forest lint` always ends with `not checked: daily_section_unfiled`: no program of this release measures
-   whether the pages state what a filed block said, so that reading is yours, in the filing run.
+   whether the pages state what a filed block said, so that reading is yours, in the filing run (step 7).
 
 A minimal daily block:
 
@@ -72,7 +72,8 @@ firing ended at 19:10. Raw: `06 istm/kiln-bot/2042-05-13.jsonl`, lines 1–3.
 
 ## 2. The filing run
 
-The filing run files each subject of the day's record into the forest's pages.
+The filing run files the day's record into the forest's pages, all of it: the daily record can be thinned out
+later, so nothing may stand there alone.
 
 1. Find each subject the day names, by name or alias, and where it lives. A name the forest does not
    know yet answers `no subject is named …`:
@@ -96,7 +97,19 @@ The filing run files each subject of the day's record into the forest's pages.
 5. Keep each leaf under the cap, and keep the boards' `## Leaves` lists and current-state lines true for
    what you touched. Carry up only what the contract, section 5 allows: what is established, not the newest
    thing said.
-6. Judge the pass, let code settle the levels of what you filed, and bring the search index up to date:
+6. Write each rule the owner set into the subject's one rule list, `## Rules` of its board, in this same run.
+   A newer rule takes the place of the line it changes, and the old line goes into the board's
+   `## Update record`. Every agent that reads a leaf of the subject is shown this list, so keep it complete:
+
+   ```markdown
+   - Glaze loads fire to cone 5 until the new elements have run ten firings; Juno's decision of 2042-05-14 (as of 2042-05-14; source `04 stm/studio/kiln-two/settings.md`)
+   ```
+
+7. Read each section you filed once more, against the pages. Every name, quote, title, address, amount and
+   tool it gives stands in a leaf; file what is missing. What was only shown to the owner (a recommendation, a
+   card, a link) goes in as shown, on the page or app that showed it, never as something they opened or like.
+   What the owner asked not to record stays out.
+8. Judge the pass, let code settle the levels of what you filed, and bring the search index up to date:
 
    ```sh
    forest check --sync --root studio-forest
@@ -235,7 +248,8 @@ The upkeep run keeps the whole forest in shape, as often as the owner answered.
    ```
 
 2. Work the lint's upkeep list, the most-read pages first: rewrite remarks as open points, split leaves over
-   the cap by sub-topic, replace copies with reference lines, and summarise boards again from their leaves.
+   the cap by sub-topic, replace copies with reference lines, summarise boards again from their leaves, and
+   carry the rules of a leaf that `rule_not_listed` names into its subject's rule list.
    Move and merge only through the move tool:
 
    ```sh

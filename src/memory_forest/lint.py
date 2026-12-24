@@ -546,6 +546,27 @@ def board_state_empty(forest: ForestView) -> list[Hit]:
     return found
 
 
+def rule_not_listed(forest: ForestView) -> list[Hit]:
+    """A leaf that holds rules and that no line of its subject's rule list names as a source.
+
+    A subject with neither a board nor a tree of its own keeps its list in its leaf, so it is not counted.
+    """
+    found = []
+    for path in _leaf_pages(forest):
+        page, info = forest.page(path), layout.classify(path)
+        own = any(line.strip() for _number, line in _section_lines(forest, path, "Rules"))
+        if page.field("status").strip() or not (own or page.field("kind").strip() == "rule"):
+            continue
+        lists = [(home, names) for home, names in layout.rule_lists(info.tree or "", info.branch or "")
+                 if forest.exists(home) and forest.page(home).field("entity").strip() == page.field("entity").strip()]
+        named = {span.text.partition("#")[0] for home, names in lists for name in names
+                 for _number, line in _section_lines(forest, home, name) for span in code_spans(line)}
+        if lists and path not in named:
+            found.append(_hit("rule_not_listed", path, None,
+                              f"holds rules, and the rule list on `{lists[-1][0]}` does not name it"))
+    return found
+
+
 def current_state_date_ahead(forest: ForestView) -> list[Hit]:
     found = []
     for path, number, line in current_state_lines(forest):
@@ -690,6 +711,8 @@ _TABLE: Final[tuple[LintCode, ...]] = (
     LintCode("board_entity_missing", UPKEEP, "a subject's board has `entity:`", board_entity_missing),
     LintCode("board_state_empty", UPKEEP, "a board's current state gathers what its leaves hold, by kind",
              board_state_empty),
+    LintCode("rule_not_listed", UPKEEP, "a subject's rules stand in its one rule list, each naming the leaf it came "
+             "from", rule_not_listed),
     LintCode("current_state_date_ahead", UPKEEP, "`as of` is the date of the evidence, never later than its source",
              current_state_date_ahead),
     LintCode("leaf_channel_subtopic", UPKEEP, "a channel is never a sub-topic", leaf_channel_subtopic),

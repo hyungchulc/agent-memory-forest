@@ -122,8 +122,12 @@ number, the setting that holds it is given with its default.
     secrets, leaving out binary data and making control characters safe.
   - The lanes are not forest. The search index holds their turns beside the forest's pages, with their
     vectors when an embedding provider is registered, so a search or a timeline read reaches the hours not
-    yet filed. Nothing else is derived from a lane: no audit, no state of its own. A lane has its own
-    retention, outside this contract.
+    yet filed. Nothing else is derived from a lane: no audit, no state of its own.
+  - A lane is where a thing arrives, never the only place it ends. What the daily record says is filed into
+    the leaves, whatever its size or weight (section 4, What a leaf holds), so the forest still holds it when
+    the lane is gone. How long a lane is kept is the owner's choice, outside this contract, but a file of it
+    is thinned out or removed only after the leaves state what it said. Three things stay below: machine
+    records (section 7), sign-in values, and what the owner asked not to record (section 4).
 - Material moves up from the bottom, `06 istm → 05 daily → 04 stm → 03 mtm → 02 ltm → 01 xltm`, and is
   placed from the top, `01 xltm → 02 ltm → 03 mtm → 04 stm`: the root index says which tree a subject
   belongs to, the tree's index says which branch, and the branch says which leaf.
@@ -624,9 +628,11 @@ helper started for one task works as the agent that started it.
 9. Writer notes, reading positions ("chat 3", "turn 6"), remarks about the forest or its owner, and
    restated conventions stay in the run's own directory.
 10. A leaf is never shortened to tidy it.
-11. Only what the owner opened is filed: a page they visited, a video they played, an item their history
-    or a player records. A recommendation, a card or a link only shown to them stays in the daily record,
-    with no leaf, Timeline line or summary section of its own.
+11. Nothing ends in the daily record alone (section 1): each name, quote, title, address, amount and tool a
+    daily section gives stands in a leaf as it was given. What was only shown to the owner (a recommendation,
+    a card, a link) is filed as shown, in the leaf of the page or app that showed it, and makes no subject,
+    entry or summary section of its own. A page counts as visited and a video as played only on evidence of
+    the visit or the playback, and what was shown is never written as an interest.
 12. A line a model writes to state what quoted turns say is filed only after a second reading of the same
     turns has judged it: kept, corrected or dropped. Code can check that a line's names and numbers stand in
     its source; it cannot check what the line means.
@@ -1014,6 +1020,22 @@ When the owner says that something is not to be remembered:
   4. Its current state gathers what its leaves and pointers hold by kind (what the subject does and with
      whom, makes, has or bought, likes, what helps it, its people and places), one line per kind naming
      each item with its date.
+  5. `## Rules` is the subject's **rule list** (below).
+- **A subject has one rule list**: every rule the owner has set for it, complete and current. Whoever works on
+  the subject follows this list, whichever agent or model it is, so that two of them come to the same result.
+  1. It stands under `## Rules` of the subject's board. A subject with a tree of its own keeps it on the tree
+     page, under `## Patterns and rules`; an agent, under `## Standing instructions` and `## Lessons`. A
+     subject that is still one leaf keeps it in that leaf.
+  2. A line says what to do, then whose rule it is, its date and its source:
+     ``- Glaze loads fire to cone 5 until the new elements have run ten firings; Juno's decision of 2042-05-14
+     (as of 2042-05-14; source `04 stm/studio/kiln-two/settings.md`)``.
+  3. Only the owner's own words set a rule. What the owner quoted, forwarded or pasted, and what anyone else
+     wrote, is evidence. A rule an agent made for itself after a correction says that it is the agent's.
+  4. A rule goes into the list in the run that files it. A newer rule replaces the line it changes, in place,
+     and the page's `## Update record` quotes the old one.
+  5. A read of a leaf shows the list whole, whatever part of the leaf was asked for: `## Rules` of the leaf's
+     board and, in a tree that is a subject's or an agent's own, the list on its tree page. Where a leaf says
+     otherwise, the list is current. A rule says how the work is done; it grants no permission.
 - **Current-state lines** on tree pages and boards carry their date and source:
   ``- <statement> (as of YYYY-MM-DD; source `<path>`)``. The line ends with the closing parenthesis; a
   tool that reads a line with a full stop after it reads the same line.
@@ -1144,6 +1166,7 @@ fixes it:
 | `board_pointer_stale` | a pointer to the board's own leaf, or a bare name instead of a path |
 | `board_entity_missing` | a subject's board without `entity:` |
 | `board_state_empty` | a board with no line under `## Current state` while its folder holds a leaf that is not a collection page (section 5: its current state gathers what its leaves hold) |
+| `rule_not_listed` | a leaf of `kind: rule`, or one with a `## Rules` section, that no line of its subject's rule list names as its source (section 5); a subject with neither a board nor a tree of its own keeps its list in its leaf and is not counted |
 | `current_state_date_ahead` | an `as of` date later than its source's `updated_at` |
 | `leaf_channel_subtopic` | a sub-topic named after a channel |
 | `timeline_zone_missing` | a timed Timeline line with no zone on a leaf with no `timezone` |
@@ -1263,7 +1286,8 @@ named below is in the package; `docs/tools.md` gives each one's flags and answer
   a description taken from the page. A forest that `forest check` calls clean has no lint hit of the codes
   the two share. **`forest lint`** checks the rules (section 8).
 - **`forest timeline`**, **`forest search`**, **`forest read`** and **`forest mcp`** find things (design,
-  sections 9 and 10). A search leaves history out unless it is asked for (section 4, Changes).
+  sections 9 and 10). A search leaves history out unless it is asked for (section 4, Changes). A read of a
+  leaf also shows its subject's rule list (section 5).
 - **`forest retract PATH [--lines A-B --expect '…'] --reason '…'`** takes back what a page states, at the
   owner's word (section 4, Retraction): lines of a page of the forest layers, or a leaf whole. It runs as
   one checked plan under the writer lock and writes the move log. It holds the index lock around the
@@ -1298,8 +1322,10 @@ orchestrator (section 3, Agent trees).
   4. set `kind:` and `about:` on every leaf it writes, and split a leaf it pushes over the cap in the same
      run (section 4);
   5. keep boards, `## Leaves` lists and current-state lines true for what it touched, carrying up only
-     what section 5 allows;
-  6. after its commit, run `forest levels apply --subjects` with the subjects it filed, and merge with the
+     what section 5 allows, and write each rule of the owner it files into the subject's rule list;
+  6. read each daily section it filed against the leaves once more, and file what no leaf states yet
+     (section 4, What a leaf holds);
+  7. after its commit, run `forest levels apply --subjects` with the subjects it filed, and merge with the
      move tool any two ids it found to name one subject, having read the material of both (section 2: a
      name or a claim in one side's material is no ground for a merge).
 
@@ -1313,6 +1339,7 @@ orchestrator (section 3, Agent trees).
     current-state lines;
   - sub-topic splits and merges (section 3), whatever the size;
   - registry upkeep: merged duplicates, new aliases, ended subjects;
+  - the rules a filing run left in a leaf, carried into their subject's rule list (`rule_not_listed`);
   - under `agent-first`, moving shared facts to the shared subject's home (section 3, Agent trees);
   - a daily pass over the lint's upkeep list, the most-read pages first: remarks and disclaimers rewritten
     as open points; recorder dumps written as final text or as what was watched; leaves over the cap split
@@ -1359,3 +1386,12 @@ words and the date.
   words, the words a retraction by lines expects those lines to hold, and the index that forgets a page
   before it is retracted from. Section 3 counts no day for a retracted leaf, and section 9 names the
   command.
+- **1.0.0 (unreleased), one rule list for each subject.** Section 5 said that a board has `## Rules` "only
+  when it carries rules", and nothing said that the rules there are all of them, who carries them up, or who
+  shows them. An agent that opened one leaf saw that leaf's rules and missed the rest, so two agents did the
+  same work in two ways. The rule list is now complete and current by contract, the filing run writes into
+  it, a read of a leaf shows it, and the lint names a leaf whose rules it lacks.
+- **1.0.0 (unreleased), nothing ends in the daily record alone.** Section 4 filed only what the owner had
+  opened and left what was only shown to them in the daily record, and section 1 left a lane's retention
+  outside the contract, so what a filing run passed over was gone once its lane was thinned. All of it is
+  now filed, what was only shown as shown, and a lane's file goes only after the leaves state what it said.

@@ -19,7 +19,7 @@ Agent Memory Forest는 agent가 알게 된 것을 내 디스크의 번호 붙은
 아니라 규칙이 정합니다. 페이지가 어디에 있어야 하는지, 어떤 subject가 자기 페이지를 가질 만큼 자랐는지는
 model이 아니라 코드가 판단합니다.
 
-**현재 상태:** 버전 `1.0.0b4`, beta입니다. 0.3의 `memory-forest` 명령도
+**현재 상태:** 버전 `1.0.0b5`, beta입니다. 0.3의 `memory-forest` 명령도
 나란히 설치된 채로 남아 있습니다([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -35,7 +35,7 @@ Windows에서는 WSL2를 쓰고 forest를 Linux filesystem 안에 두세요. 먼
 주세요. 패키지는 PyPI에 있습니다. 이번 배포는 beta이므로, 버전을 지정하거나 `--pre`를 붙여 설치합니다.
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b4"
+python -m pip install "agent-memory-forest==1.0.0b5"
 # 버전을 지정하지 않을 때:
 python -m pip install --pre agent-memory-forest
 ```
@@ -253,6 +253,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # 그날 하루: leaf, daily 페이지, raw lane
 forest navigate --as kiln-bot                              # 찾을 말이 없을 때: root index에서 시작
@@ -277,7 +280,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # 다른 agent의 tre
    패키지는 아무것도 등록하지 않으며, 밖으로 나가는 network 호출을 하지 않습니다.
 4. 결과는 읽을 자리를 가리킬 뿐입니다. 페이지마다 결과가 하나씩 나오고, 걸린 섹션이 적힌 그대로, 왜
    걸렸는지와 읽을 줄 번호와 함께 나옵니다. agent는 그 페이지를 열어 날짜와 update record를 확인하고 자기
-   규칙을 적용합니다. 메모리는 어떤 것도 허가하지 않습니다.
+   규칙을 적용합니다. 메모리는 어떤 것도 허가하지 않습니다. leaf를 열면 주인이 그 subject에 정해 둔 규칙도
+   빠짐없이 함께 나와서, 어느 agent든 같은 방식으로 일합니다.
 5. 연결이 곧 읽는 쪽입니다. 누가 읽는지는 `--as`가 정하고, 도구의 인자로도 질문의 표현으로도 바꿀 수
    없습니다. group이 함께 쓰는 연결(`--as-group`)에서는 호출마다 그 멤버 가운데 자기 agent의 이름을 댑니다.
    orchestrator는 forest 전체와 모든 raw lane을 읽습니다. 다른 agent는 기본값으로 공유 tree와 자기 tree,
@@ -367,7 +371,7 @@ forest doctor --as kiln-bot                    # 턴이 들어오고 MCP server�
 
 ## 현재 상태
 
-Agent Memory Forest는 beta 단계입니다. 이 트리의 버전은 1.0.0b4입니다.
+Agent Memory Forest는 beta 단계입니다. 이 트리의 버전은 1.0.0b5입니다.
 
 - **작성 완료:** contract, 설계, concepts와 agents 안내서, contract를 따르는 가상의 synthetic forest.
 - **Milestone 1, 뼈대:** `forest` 구조 명령(registry, move, levels, collections, history 파일을 쓰는

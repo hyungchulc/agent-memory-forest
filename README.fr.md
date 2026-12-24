@@ -20,7 +20,7 @@ fait a un seul emplacement, fixé par des règles et non par la conversation ou 
 du code, pas un modèle, qui décide où une page doit se trouver et à quel moment un sujet (subject) a assez grandi
 pour avoir ses propres pages.
 
-**État :** version `1.0.0b4`, une bêta. La commande
+**État :** version `1.0.0b5`, une bêta. La commande
 `memory-forest` de la 0.3 reste installée à côté ([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -38,7 +38,7 @@ de fichiers Linux ; lisez d'abord le [guide WSL2](docs/wsl2.md). Le paquet est 
 bêta, installez-la donc avec une version figée, ou avec `--pre` :
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b4"
+python -m pip install "agent-memory-forest==1.0.0b5"
 # ou, sans figer la version :
 python -m pip install --pre agent-memory-forest
 ```
@@ -267,6 +267,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # un jour : ses feuilles, sa page quotidienne, le couloir brut
 forest navigate --as kiln-bot                              # rien à chercher : partir de l'index racine
@@ -293,7 +296,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # l'arbre d'un autre 
 4. Un résultat est un itinéraire. Il y a un résultat par page, avec chaque section correspondante telle
    qu'écrite, la raison pour laquelle elle a été retenue et les lignes à lire. L'agent ouvre la page, vérifie
    ses dates et son historique des modifications, et applique ses propres règles : la mémoire n'autorise jamais
-   rien.
+   rien. Ouvrir une feuille affiche aussi toutes les règles que le propriétaire a fixées pour son sujet : tous
+   les agents travaillent donc de la même façon.
 5. La connexion, c'est le lecteur. `--as` dit qui lit, et ni un argument d'outil ni la formulation d'une
    question ne peuvent le changer ; sur une connexion partagée par un groupe (`--as-group`), chaque appel
    nomme son propre agent parmi les membres. Un orchestrateur lit toute la forêt et tous les couloirs bruts.
@@ -389,7 +393,7 @@ orchestrateur et deux bots, deux jours de pages quotidiennes et un couloir brut,
 
 ## État
 
-Agent Memory Forest est un logiciel en bêta. La version contenue dans cette arborescence est la 1.0.0b4.
+Agent Memory Forest est un logiciel en bêta. La version contenue dans cette arborescence est la 1.0.0b5.
 
 - **Rédigés :** le contrat, la conception, les guides des concepts et des agents, et une forêt synthétique
   fictive qui respecte le contrat.

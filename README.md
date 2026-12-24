@@ -19,7 +19,7 @@ Markdown pages in a few numbered folders on your own disk. Every fact has one ho
 than by the chat or the agent that brought it in, and code, not a model, decides where a page belongs and
 when a subject has grown enough to get pages of its own.
 
-**Status:** version `1.0.0b4`, a beta. The 0.3 `memory-forest`
+**Status:** version `1.0.0b5`, a beta. The 0.3 `memory-forest`
 command stays installed beside it ([archive](docs/archive-0.3/cli.md)).
 
 > [!IMPORTANT]
@@ -36,7 +36,7 @@ standard library. On Windows, use WSL2 and keep the forest on the Linux filesyst
 version pin, or with `--pre`:
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b4"
+python -m pip install "agent-memory-forest==1.0.0b5"
 # or, without a pin:
 python -m pip install --pre agent-memory-forest
 ```
@@ -258,6 +258,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # one day: its leaves, its daily page, the raw lane
 forest navigate --as kiln-bot                              # nothing to search for: start at the root index
@@ -282,7 +285,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # another agent's tre
    registers none and makes no outbound network call.
 4. A result is a route. There is one result per page, with each matching section as written, why it matched
    and the lines to read. The agent opens the page, checks its dates and its update record, and applies
-   its own rules: memory never authorizes anything.
+   its own rules: memory never authorizes anything. Opening a leaf also shows every rule the owner has set
+   for its subject, so all agents do the work the same way.
 5. The connection is the reader. `--as` says who reads, and neither a tool argument nor the wording of a
    question can change it; on a connection that a group shares (`--as-group`), each call names its own agent
    among the members. An orchestrator reads the whole forest and every raw lane. Any other agent reads, by
@@ -373,7 +377,7 @@ two bots, two days of daily pages and a raw lane, about forty small files.
 
 ## Status
 
-Agent Memory Forest is beta software. The version in this tree is 1.0.0b4.
+Agent Memory Forest is beta software. The version in this tree is 1.0.0b5.
 
 - **Written:** the contract, the design, the concepts and agents guides, and an invented synthetic forest
   that follows the contract.

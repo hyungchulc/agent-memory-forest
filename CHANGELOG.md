@@ -2,6 +2,22 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
+## 1.0.0b5 - 2026-12-24
+
+- One rule list for each subject. A board's `## Rules` is now the complete, current list of the rules the
+  owner has set for the subject (contract, section 5), and a read of any leaf shows it whole: `forest read`
+  and `memory_read` add it after the leaf, as a page of its own whose reason is `rules`. A subject or an
+  agent with a tree of its own has the list on its tree page, and a read shows that one. Before, an agent
+  that opened one leaf saw that leaf's rules and missed the others, so two agents did the same work in two
+  ways. In the JSON answer the leaf stays the first result. The filing run writes a rule into the list in the
+  run that files it, and the new upkeep code `rule_not_listed` names a leaf whose rules the list lacks.
+- Nothing ends in the daily record alone. The filing run files everything a daily section says, and what was
+  only shown to the owner (a recommendation, a card, a link) goes in as shown, never as something they opened
+  or like; before, it was left in the daily record. How long a lane is kept is still the owner's choice, but
+  a file of it is thinned out only after the leaves state what it said (contract, sections 1 and 4). No
+  program measures this yet: the routine's filing run gains a step that reads each section against the pages,
+  and `forest lint` still ends with `not checked: daily_section_unfiled`.
+
 ## 1.0.0b4 - 2026-12-22
 
 - Search finds equivalent spellings such as decomposed Hangul, full-width Latin letters and ligatures

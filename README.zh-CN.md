@@ -19,7 +19,7 @@ Markdown 页面，放在你自己磁盘上几个带编号的文件夹里。每�
 由规则决定，而不是由带来它的对话或 Agent 决定；页面该放在哪里、某个主题（subject）
 是否已经积累到足以拥有自己的页面，都由代码而不是模型来判断。
 
-**状态：** 版本 `1.0.0b4`，beta 版。0.3 版的 `memory-forest`
+**状态：** 版本 `1.0.0b5`，beta 版。0.3 版的 `memory-forest`
 命令仍与它并存安装（[归档](docs/archive-0.3/cli.md)）。
 
 > [!IMPORTANT]
@@ -34,7 +34,7 @@ Markdown 页面，放在你自己磁盘上几个带编号的文件夹里。每�
 [WSL2 指南](docs/wsl2.md)。本包已发布到 PyPI。当前版本是 beta，因此需要指定版本号，或加上 `--pre` 才能安装：
 
 ```sh
-python -m pip install "agent-memory-forest==1.0.0b4"
+python -m pip install "agent-memory-forest==1.0.0b5"
 # 不指定版本时：
 python -m pip install --pre agent-memory-forest
 ```
@@ -246,6 +246,9 @@ forest read "04 stm/studio/kiln-two/settings.md" --as kiln-bot --lines 14-15   #
 #     - Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings. Juno, in the studio chat:
 #       "Let's drop glaze loads to cone 5 until the new elements settle, ten firings or so."
 #
+# 03 mtm/studio/kiln-two.md
+#   why: rules
+#   ...
 # trees: studio
 forest timeline query "2042-05-13" --as kiln-bot           # 某一天：它的叶子、它的每日页面、原始通道
 forest navigate --as kiln-bot                              # 没有可搜索的东西：从根索引开始
@@ -266,7 +269,8 @@ forest read "02 ltm/kiln-bot_LTM.md" --as ledger-bot       # 另一个 Agent 的
    `about:` 中提到它的叶子。之后才是词语匹配；只有当设置中指定了嵌入（embeddings）提供方，并且你已经
    注册了它时，才会有向量匹配。本包不注册任何提供方，也不发起任何对外的网络调用。
 4. 结果是一条路线。每个页面只有一条结果，带有每个匹配的小节（原样呈现）、匹配的原因以及要读的行。
-   Agent 打开页面，检查它的日期和更新记录，并执行自己的规则：记忆从不授权任何事。
+   Agent 打开页面，检查它的日期和更新记录，并执行自己的规则：记忆从不授权任何事。打开一片叶子时，
+   所有者为其主题定下的全部规则也会一并显示，因此每个 Agent 都以同样的方式工作。
 5. 连接就是读取方。`--as` 说明由谁读取，工具参数和问题的措辞都无法改变它；在一个分组共用的连接
    （`--as-group`）上，每次调用都要报出自己的 Agent，它须是该分组的成员。编排者读取整个森林和所有
    原始通道。其他 Agent 默认读取共享树和自己的树、根索引、每日页面以及自己的原始通道，超出这个范围的
@@ -355,7 +359,7 @@ forest doctor --as kiln-bot                    # 验证有轮次到达、MCP 服
 
 ## 状态
 
-Agent Memory Forest 是 beta 软件。此代码树中的版本是 1.0.0b4。
+Agent Memory Forest 是 beta 软件。此代码树中的版本是 1.0.0b5。
 
 - **已写成：** 契约、设计、概念与 Agent 两份指南，以及一个遵循契约的虚构合成森林。
 - **里程碑 1，骨架：** `forest` 结构命令（registry、move、levels、collections、带历史文件的 record、

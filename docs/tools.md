@@ -751,6 +751,11 @@ is masked the same way as every other read. A path outside the reader's trees or
 the refusal does not quote the page. A path that is absolute or climbs out with `..` is `path_escape`:
 a forest path is written relative to the forest root.
 
+After a leaf, `forest read` also prints its subject's rule list whole, as a page of its own whose reason is
+`rules` (contract, section 5): `## Rules` of the leaf's board and, in a tree that is a subject's or an
+agent's own, the rules on its tree page. It comes with every read of a leaf, also one narrowed to a section
+or to lines, so an agent that opened one leaf does not miss a rule that another leaf gave.
+
 ```sh
 forest search "the old oven" --as till-bot
 # 04 stm/bakery/ovens/deck-oven.md

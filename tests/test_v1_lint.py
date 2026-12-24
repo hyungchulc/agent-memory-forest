@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from v1_checks_support import (  # noqa: E402
     AGENT_LEAF,
+    AGENT_PAGE,
     COLLECTION,
     INDEX,
     OWNER_LEAF,
@@ -108,6 +109,20 @@ class LintCodeTests(CheckForestTestCase):
         # A folder that holds only collection pages asks for no current state.
         (root / OWNER_LEAF).unlink()
         self.assertEqual(self.hit_paths(root, "board_state_empty"), [])
+
+    def test_rule_not_listed(self) -> None:
+        root = self.workshop({
+            STAND: leaf("truing-stand", STAND_UP, kind="rule"),
+            AGENT_LEAF: leaf("desk-bot", "03 mtm/desk-bot/runs", kind="rule", subtopic="runs"),
+            # A subject that is one leaf keeps its rules there.
+            OWNER_LEAF: leaf("tobin-reel", "03 mtm/workshop/people", kind="rule", subtopic="profile"),
+        })
+        self.assertEqual(self.hit_paths(root, "rule_not_listed"), [AGENT_LEAF, STAND])
+        self.edit(root, STAND_BOARD, "## Leaves",
+                  f"## Rules\n\n- True the stand on Mondays (as of 2051-03-02; source `{STAND}`)\n\n## Leaves")
+        self.edit(root, AGENT_PAGE, "## Lessons\n",
+                  f"## Lessons\n\n- Print the list first (as of 2051-03-02; source `{AGENT_LEAF}#timeline`)\n")
+        self.assertEqual(self.hit_paths(root, "rule_not_listed"), [])
 
     def test_leaf_recorder_dump(self) -> None:
         body = "- seen 10:01:02, 10:01:09, 10:01:15, 10:01:21 on the stand camera"
