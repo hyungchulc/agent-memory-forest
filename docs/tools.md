@@ -733,10 +733,9 @@ history (contract, section 4, Changes). What was superseded follows the current 
   `pointer` to where the current statement stands: the successor of a leaf, the page's record for a
   Timeline line, the page for a record line. A current section carries no `status`.
 - They share words with the question, or stand in a section that a name or a vector found. Those that share
-  the most words come first, then the newest change. A part that shares fewer than half of the words the
-  page's best current section shares is not shown.
-- A change is shown once: the record line of a day stands for the `[superseded …]` Timeline line of that
-  day. The Timeline line is shown where that record line is gone (a trimmed record).
+  the most words come first. Among equals a record line, which says what was, what is and why, comes before a
+  `[superseded …]` Timeline line, then the newest change first. A part that shares fewer than half of the words
+  the page's best current section shares does not count as a match.
 - A page that matches only by what it used to state, a superseded leaf among them, comes after every page
   that matches now, inside `--limit`.
 

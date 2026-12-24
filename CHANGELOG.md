@@ -11,8 +11,8 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   changed. This holds for `forest search` and `memory_search` alike:
   - The pages that match now, and their order, are the same as before. A page that matches only by what it
     used to state, a superseded leaf among them, comes after them, inside the limit.
-  - A change is shown once: its record line, which says what was, what is and why, stands for the
-    `[superseded …]` Timeline line of the same day.
+  - The parts that share the most words with the question come first; among equals the record lines, which
+    say what was, what is and why, before the `[superseded …]` Timeline lines, and the newest change first.
   - What was retracted is still left out, and so is a change line that quotes it. `history` counts what was
     not shown.
   - `--include-history` and `include_history` answer as before.

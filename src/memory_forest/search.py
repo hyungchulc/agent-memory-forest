@@ -3089,27 +3089,19 @@ def _with_past(ordered: list[dict[str, Any]], pages: _Pages, limit: int) -> list
 def _show_past(page: dict[str, Any], current: list[dict[str, Any]], past: list[dict[str, Any]]) -> dict[str, Any]:
     """``page`` with its ``current`` sections and after them, of its ``past``, ``PAST_SHOWN`` parts at most.
 
-    First come the parts that share the most words with the question, then the newest change. A part that
-    shares fewer than half of the words the page's best current section shares does not come: a "to" in
-    common is no reason to show a line. A change is shown once: a ``[superseded …]`` line gives way to the
-    record line of the same day, which says what was, what is and why. What is left out is counted by status
-    in ``history``.
+    First come the parts that share the most words with the question; among equals the record lines, which say
+    what was, what is and why, before the ``[superseded …]`` lines; then the newest change. A part that shares
+    fewer than half of the words the page's best current section shares is no match: a "to" in common is no
+    reason to show a line. What is left out is counted by status in ``history``.
     """
     floor = (max((section["shared"] for section in current), default=0) + 1) // 2
-    past = [section for section in past if section["shared"] >= floor]
-    recorded = {section["part"]["changed"][0] for section in past if section["part"]["pointer"] == page["path"]}
-
-    def repeats_the_record(part: dict[str, Any]) -> bool:
-        return (part["status"] == SUPERSEDED and part["pointer"] != page["path"]
-                and part["changed"][0] in recorded)
-
-    past = sorted((section for section in past if not repeats_the_record(section["part"])),
-                  key=lambda section: (section["shared"], section["part"]["changed"]), reverse=True)
+    past = sorted((section for section in past if section["shared"] >= floor), reverse=True,
+                  key=lambda section: (section["shared"], bool(section["part"]["quotes"]), section["part"]["changed"]))
     shown, cut = past[:PAST_SHOWN], past[PAST_SHOWN:]
     lines = {section["line_start"] for section in shown}
     for section in current:
         old = section["part"]["old"]
-        left = [part["status"] for part in old if part["line_start"] not in lines and not repeats_the_record(part)]
+        left = [part["status"] for part in old if part["line_start"] not in lines]
         if left:
             section["history"] = {status: left.count(status) for status in sorted(set(left))}
         cut = [item for item in cut if item["part"] not in old]

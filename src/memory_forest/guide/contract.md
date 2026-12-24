@@ -830,9 +830,9 @@ A leaf's `kind:` names what its material is. It is one of this fixed list:
   A search finds its pages, and orders them, by what they state now. After a page's current sections it
   shows a few of the page's superseded parts that bear on the question, each marked `superseded` with
   where the current statement stands: the successor of a leaf, the record of a line, the page of a record
-  line. A change is shown once: the record line of a day stands for the Timeline line superseded that day.
-  A page that matches only by what it used to state comes after every page that matches now. An agent
-  never gives a superseded part as the current answer; it says that the fact changed when that matters.
+  line. It counts what it leaves out of a section's history. A page that matches only by what it used to
+  state comes after every page that matches now. An agent never gives a superseded part as the current
+  answer; it says that the fact changed when that matters.
 
   What was retracted is not shown, nor a change line that quotes it, unless the search asks for history
   (`forest search --include-history`, `include_history` of `memory_search`). Then every matching part of

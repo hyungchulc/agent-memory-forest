@@ -11,6 +11,7 @@ import bounds  # every invocation has a deadline
 import json
 import sys
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -169,8 +170,9 @@ class SearchHistoryTests(HistoryTestCase):
 
     def test_an_old_value_alone_is_found_marked_with_where_the_current_one_stands(self) -> None:
         # Cone 6 (1,222 °C) stands only in a `[superseded …]` Timeline line and in a record's `was "…"`. The
-        # record line says what was, what is and why, so it stands for the Timeline line of the same day.
-        expected = [(SETTINGS, self.line_of(SETTINGS, "- 2042-05-14 — glaze firing limit"), SETTINGS)]
+        # record line says what was, what is and why, so it comes first.
+        expected = [(SETTINGS, self.line_of(SETTINGS, "- 2042-05-14 — glaze firing limit"), SETTINGS),
+                    (SETTINGS, self.line_of(SETTINGS, "- [superseded 2042-05-14]"), f"{SETTINGS}#update-record")]
         found = search.query(self.root, "1,222")
         self.assertNotIn("include_history", found)
         self.assertEqual((_current(found), _marks(found)), ([], expected))
@@ -205,14 +207,14 @@ class SearchHistoryTests(HistoryTestCase):
     def test_the_current_statement_comes_first_and_the_old_one_after_it_marked(self) -> None:
         found = search.query(self.root, "glaze loads cone 5")
         sections = [section for path, section in _sections(found) if path == SETTINGS]
-        self.assertEqual([section.get("status") for section in sections], [None, None, "superseded"])
+        self.assertEqual([section.get("status") for section in sections], [None, None, "superseded", "superseded"])
         self.assertEqual([section["address"] for section in sections],
-                         [f"{SETTINGS}#head", f"{SETTINGS}#timeline", f"{SETTINGS}#update-record"])
+                         [f"{SETTINGS}#head", f"{SETTINGS}#timeline", f"{SETTINGS}#update-record", f"{SETTINGS}#timeline"])
         self.assertNotIn("1,222", sections[0]["text"] + sections[1]["text"])
         self.assertIn("cone 5 (1,196 °C)", sections[1]["text"])
         self.assertIn('was "Glaze loads: cone 6 (1,222 °C)."', sections[2]["text"])
-        # Nothing was left out: the superseded Timeline line would tell the same change again.
-        self.assertTrue(all("history" not in section for section in sections))
+        self.assertIn("Juno set glaze loads to cone 6 (1,222 °C).", sections[3]["text"])
+        self.assertTrue(all("history" not in section for section in sections), "nothing was left out")
 
     def test_history_neither_finds_nor_orders_what_is_current(self) -> None:
         """The same questions to the forest without its history lines: the same pages, in the same order, for the
@@ -302,10 +304,13 @@ class SearchHistoryTests(HistoryTestCase):
 
 
 class ChangedMoreThanOnceTests(HistoryTestCase):
-    """A value that changed: the one that holds now, then the earlier ones, marked, each change once."""
+    """A value that changed: the one that holds now, then the earlier ones, marked. Nothing goes without a count."""
 
     def soak(self, *values: tuple[str, str], recorded: int | None = None) -> list[dict]:
         (self.root / SOAK).write_text(_soak_leaf(*values, recorded=recorded), encoding="utf-8")
+        return self.asked()
+
+    def asked(self) -> list[dict]:
         search.build(self.root)
         return [section for path, section in _sections(search.query(self.root, SOAK_QUESTION)) if path == SOAK]
 
@@ -315,26 +320,48 @@ class ChangedMoreThanOnceTests(HistoryTestCase):
 
     def test_a_value_that_changed_twice_comes_with_both_earlier_ones_newest_first(self) -> None:
         sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"))
-        self.assertEqual([section.get("status") for section in sections], [None, None, "superseded", "superseded"])
+        self.assertEqual([section.get("status") for section in sections],
+                         [None, None, "superseded", "superseded", "superseded"])
         for section in sections[:2]:
             self.assertIn("3 hours", section["text"])
             self.assertNotIn("1 hour.", section["text"])
             self.assertNotIn("2 hours", section["text"])
         self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', sections[2]["text"])
         self.assertIn('was "Soak time: 1 hour.", now "Soak time: 2 hours."', sections[3]["text"])
-        self.assertEqual([section["pointer"] for section in sections[2:]], [SOAK, SOAK])
-        self.assertTrue(all("history" not in section for section in sections))
+        # The day the 2 hours were set fills the third place; the day of the 1 hour is counted.
+        self.assertTrue(sections[4]["text"].startswith("- [superseded 2042-05-20] 2042-05-13 "))
+        self.assertEqual([section["pointer"] for section in sections[2:]], [SOAK, SOAK, f"{SOAK}#update-record"])
+        self.assertEqual([section.get("history") for section in sections], [None, {"superseded": 1}, None, None, None])
 
     def test_two_changes_of_one_day_come_newest_first(self) -> None:
         sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-13", "3 hours"))
         self.assertIn('was "Soak time: 2 hours."', sections[2]["text"])
         self.assertIn('was "Soak time: 1 hour."', sections[3]["text"])
-        self.assertEqual(len(sections), 4)
+
+    def test_two_changes_of_one_day_are_both_told_after_the_record_was_trimmed(self) -> None:
+        self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-13", "3 hours"))
+        config = load_config(self.root)
+        small = replace(config, limits=replace(config.limits, record_keep_bytes=130))
+        self.assertTrue(record.trim_page(self.root, SOAK, config=small).written)
+        sections = self.asked()
+        # The record keeps the change from 2 hours to 3; the 1 hour stands in the Timeline alone.
+        self.assertEqual(self.told(sections), ["- 2042-05-13", "- [superseded 2042-05-13] 2042-05-13 America/Halifax",
+                                               "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
+        self.assertIn("set the soak time to 1 hour.", sections[-1]["text"])
+        self.assertTrue(all("history" not in section for section in sections))
+
+    def test_a_line_superseded_on_the_day_of_another_change_is_told_too(self) -> None:
+        # The vent time changed on the day the soak time did, and only the soak time has a record line.
+        vent = "- [superseded 2042-05-13] 2042-05-07 America/Halifax — Juno set the vent time to 1 hour.\n"
+        leaf = _soak_leaf(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"))
+        (self.root / SOAK).write_text(leaf.replace("## Timeline\n\n", "## Timeline\n\n" + vent), encoding="utf-8")
+        self.assertIn(vent.rstrip("\n"), [section["text"] for section in self.asked()])
 
     def test_the_timeline_line_is_shown_where_the_record_line_was_trimmed(self) -> None:
         sections = self.soak(("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"),
                              recorded=1)
-        self.assertEqual(self.told(sections), ["- 2042-05-20", "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
+        self.assertEqual(self.told(sections), ["- 2042-05-20", "- [superseded 2042-05-20] 2042-05-13 America/Halifax",
+                                               "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
         self.assertEqual(sections[-1]["pointer"], f"{SOAK}#update-record")
         self.assertTrue(all("history" not in section for section in sections))
 
@@ -343,8 +370,10 @@ class ChangedMoreThanOnceTests(HistoryTestCase):
                 ("2042-05-10", "4 hours"), ("2042-05-13", "5 hours"), ("2042-05-16", "6 hours")]
         sections = self.soak(*days)
         self.assertEqual(self.told(sections), ["- 2042-05-16", "- 2042-05-13", "- 2042-05-10"])
-        # The record holds nothing that is current, so what the limit cut is counted on the last part shown.
-        self.assertEqual([section.get("history") for section in sections], [None, None, None, None, {"superseded": 2}])
+        # The Timeline's current section counts its own lines. The record holds nothing that is current, so what
+        # the limit cut of it is counted on the last part shown.
+        self.assertEqual([section.get("history") for section in sections],
+                         [None, {"superseded": 5}, None, None, {"superseded": 2}])
         out = self.cli("search", SOAK_QUESTION)[1]
         self.assertEqual(out.count("(history left out: 2 superseded; --include-history shows it)"), 1)
         # Without a record, the Timeline tells the changes, and its current section counts the rest.
@@ -360,7 +389,8 @@ class ChangedMoreThanOnceTests(HistoryTestCase):
                         '"The door stays shut to the end.". Why: Juno said so.\n', encoding="utf-8")
         search.build(self.root)
         found = search.query(self.root, SOAK_QUESTION)
-        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]), ["- 2042-05-13"])
+        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]),
+                         ["- 2042-05-13", "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
         self.assertIn("door stays shut", _texts(search.query(self.root, "door stays shut")))
 
     def test_a_value_first_set_tells_no_older_one(self) -> None:
@@ -370,7 +400,8 @@ class ChangedMoreThanOnceTests(HistoryTestCase):
                         "Why: a soak time names no other subject.\n", encoding="utf-8")
         search.build(self.root)
         found = search.query(self.root, SOAK_QUESTION)
-        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]), ["- 2042-05-13"])
+        self.assertEqual(self.told([section for path, section in _sections(found) if path == SOAK]),
+                         ["- 2042-05-13", "- [superseded 2042-05-13] 2042-05-06 America/Halifax"])
 
 
 class RetractTests(HistoryTestCase):
