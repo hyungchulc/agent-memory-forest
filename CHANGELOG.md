@@ -2,6 +2,15 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
+## Unreleased
+
+- Rule lists are now returned for narrowed reads of current single-leaf subjects and for leaves of
+  promoted non-agent subject trees. Leaf-to-branch promotion carries the explicit current rule list
+  onto the board while keeping the leaf evidence. Retracted or superseded leaf rules are not carried
+  forward as current. A narrow read of an inactive leaf does not append its own historical rule list.
+  The rule-source lint recognizes registered subject trees; it still checks citations, not the meaning
+  of the lines. A copied list that cites only the daily record may need its leaf-source citation added.
+
 ## 1.0.0b5 - 2026-12-24
 
 - One rule list for each subject. A board's `## Rules` is now the complete, current list of the rules the

@@ -1034,8 +1034,12 @@ When the owner says that something is not to be remembered:
   4. A rule goes into the list in the run that files it. A newer rule replaces the line it changes, in place,
      and the page's `## Update record` quotes the old one.
   5. A read of a leaf shows the list whole, whatever part of the leaf was asked for: `## Rules` of the leaf's
-     board and, in a tree that is a subject's or an agent's own, the list on its tree page. Where a leaf says
-     otherwise, the list is current. A rule says how the work is done; it grants no permission.
+     board and, in a tree that is a subject's or an agent's own, the list on its tree page. A current
+     subject that is still one leaf shows its own `## Rules` as a section of the read result if the
+     requested span did not already include it. Promotion to a branch carries that current list to the
+     board, leaving the leaf's original evidence in place; a retracted or superseded leaf does not
+     contribute current rules. Where a leaf says otherwise, the list is current. A rule says how the work
+     is done; it grants no permission.
 - **Current-state lines** on tree pages and boards carry their date and source:
   ``- <statement> (as of YYYY-MM-DD; source `<path>`)``. The line ends with the closing parenthesis; a
   tool that reads a line with a full stop after it reads the same line.

@@ -552,7 +552,9 @@ def _promote_to_branch(plan: Plan, ref: SubjectRef, why: str) -> None:
     # The registered leaf held the subject's current list before promotion.
     # Carry its explicit Rules to the new home without inferring rules from other material.
     if plan.exists(ref.home):
-        rules = parse_page(plan.read(ref.home)).section("Rules")
+        home = parse_page(plan.read(ref.home))
+        # Whole-page history is evidence, not current owner rules.
+        rules = None if home.field("status").strip() else home.section("Rules")
         if rules and rules.body().strip():
             target = parse_page(plan.read(board))
             existing = target.section("Rules")
@@ -563,8 +565,14 @@ def _promote_to_branch(plan: Plan, ref: SubjectRef, why: str) -> None:
             if existing.body().strip() != rules.body().strip():
                 ending = target.ending()
                 if existing.body().strip():
-                    existing.lines.append(ending)
-                existing.lines.extend(split_line_ending(line)[0] + ending for line in rules.lines)
+                    if existing.lines[-1].strip():
+                        existing.lines.append(ending)
+                else:
+                    existing.lines[:] = [ending]
+                copied = list(rules.lines)
+                while copied and not copied[0].strip():
+                    copied.pop(0)
+                existing.lines.extend(split_line_ending(line)[0] + ending for line in copied)
                 if existing.lines[-1].strip():
                     existing.lines.append(ending)
                 plan.update(board, target.render())

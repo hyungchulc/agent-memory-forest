@@ -2762,8 +2762,9 @@ def read(
         ],
     )
     if info.role is layout.PageRole.LEAF and (address or lines is not None):
-        subject = built.subject(parse_page(file_text).field("entity").strip())
-        if subject and subject["level"] == "leaf" and subject["home"] == path:
+        leaf_page = parse_page(file_text)
+        subject = built.subject(leaf_page.field("entity").strip())
+        if subject and subject["level"] == "leaf" and subject["home"] == path and not leaf_page.field("status").strip():
             # The rule list of a one-leaf subject is on the requested page itself.
             # Do not repeat a list the requested span already contains.
             for unit in units_of(path, file_text, config):

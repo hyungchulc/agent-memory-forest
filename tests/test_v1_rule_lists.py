@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import sys
 import io
 import json
+import shutil
+import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from v1_support import ForestTestCase  # noqa: E402
 
-from memory_forest import cli, lint, mcp, move, movelog, search  # noqa: E402
+from memory_forest import cli, lint, mcp, move, movelog, retract, search  # noqa: E402
 
 KILN = "03 mtm/studio/kiln-two.md"
 REPAIRS = "04 stm/studio/kiln-two/repairs.md"
@@ -95,8 +96,8 @@ class RuleListTests(ForestTestCase):
         leaf = self.root / path
         rule = "Split the stall fee evenly."
         leaf.write_text(leaf.read_text(encoding="utf-8").replace(
-            "## Links", f"## Rules\n\n- {rule} Juno's rule (as of 2042-05-14; source `{path}#rules`)\n"
-            "  Split all shared service charges too.\n\n- Keep receipts.\n  Save a copy of each receipt.\n\n## Links"),
+            "## Daily totals", f"## Rules\n\n- {rule} Juno's rule (as of 2042-05-14; source `{path}#rules`)\n"
+            "  Split all shared service charges too.\n\n- Keep receipts.\n  Save a copy of each receipt.\n\n## Daily totals"),
             encoding="utf-8")
         for spec, opts in ((path, {}), (path + "#shared-stall", {}), (path, {"lines": (1, 2)})):
             payload = search.read(self.root, spec, reader="studio-hub", **opts)
@@ -107,9 +108,44 @@ class RuleListTests(ForestTestCase):
         resolved = movelog.resolve(self.root, path).path
         result = self.rules(resolved, "studio-hub", lines=(1, 2))
         self.assertIn(rule, result["03 mtm/people/odile-brask.md"][0][1])
+        self.assertTrue(result["03 mtm/people/odile-brask.md"][0][1].startswith("## Rules\n\n-"))
         self.assertIn(resolved + "#rules", result["03 mtm/people/odile-brask.md"][0][1])
         self.assertIn("  Split all shared service charges too.\n\n- Keep receipts.\n  Save a copy of each receipt.",
                       result["03 mtm/people/odile-brask.md"][0][1])
+
+    def test_history_is_not_carried_as_current_rules(self) -> None:
+        path = "04 stm/people/acquaintances/odile-brask.md"
+        rule = "Split the stall fee evenly."
+        for status in ("retracted", "superseded"):
+            with self.subTest(status=status):
+                root = self.root.parent / status
+                shutil.copytree(self.root, root)
+                leaf = root / path
+                leaf.write_text(leaf.read_text(encoding="utf-8").replace(
+                    "## Daily totals", f"## Rules\n\n- {rule} (as of 2042-05-14; source `05 daily/2042-05-14.md`)\n\n## Daily totals"),
+                    encoding="utf-8")
+                if status == "retracted":
+                    retract.execute(root, path, reason='Juno: "forget what I said about Odile"', today="2042-05-15")
+                else:
+                    replacement = "04 stm/people/acquaintances/odile-brask-market.md"
+                    (root / replacement).write_text((self.root / path).read_text(encoding="utf-8").replace(
+                        "subtopic: profile", "subtopic: market"), encoding="utf-8")
+                    leaf.write_text(leaf.read_text(encoding="utf-8").replace(
+                        "kind: conversation", f"kind: conversation\nstatus: superseded\nsuperseded_by: {replacement}"),
+                        encoding="utf-8")
+                payload = search.read(root, path, reader="studio-hub", lines=(1, 2))
+                self.assertFalse(any("rules" in s["why"] for p in payload["results"] for s in p["sections"]))
+                move.execute(root, "promote", subject="odile-brask", today="2042-05-15")
+                board = root / "03 mtm/people/odile-brask.md"
+                self.assertNotIn(rule, board.read_text(encoding="utf-8"))
+                resolved = movelog.resolve(root, path).path
+                self.assertIn(rule, (root / resolved).read_text(encoding="utf-8"))
+                self.assertFalse(any("rules" in p["why"] for p in
+                                     search.read(root, resolved, reader="studio-hub", lines=(1, 2))["results"]))
+                if status == "superseded":
+                    active = movelog.resolve(root, replacement).path
+                    self.assertFalse(any("rules" in p["why"] for p in
+                                         search.read(root, active, reader="studio-hub", lines=(1, 2))["results"]))
 
     def test_a_page_with_no_rules_to_show_comes_alone(self) -> None:
         for spec in ("04 stm/people/acquaintances/odile-brask.md", KILN, "05 daily/2042-05-14.md"):
