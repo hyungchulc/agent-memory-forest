@@ -408,12 +408,8 @@ NOT_KEPT = ('- {day} — soak time: not kept: an earlier soak time. Why: Juno sa
             'was before".\n')
 
 
-class ExclusionTests(HistoryTestCase):
-    """What a page said before something was taken out of it at the owner's word is not told unasked.
-
-    The ``not kept: …`` line does not say what was taken out, so nothing is compared by its words: the change
-    lines above it and the lines superseded up to its day stay out, whatever they say.
-    """
+class ExclusionTestCase(HistoryTestCase):
+    """The soak leaf with a ``not kept: …`` line in its record."""
 
     VALUES = (("2042-05-06", "1 hour"), ("2042-05-13", "2 hours"), ("2042-05-20", "3 hours"))
 
@@ -431,6 +427,14 @@ class ExclusionTests(HistoryTestCase):
 
     def told(self, sections: list[dict]) -> list[str]:
         return [section["text"].split(" — ")[0] for section in sections if section.get("status") == "superseded"]
+
+
+class ExclusionTests(ExclusionTestCase):
+    """What a page said before something was taken out of it at the owner's word is not told unasked.
+
+    The ``not kept: …`` line does not say what was taken out, so nothing is compared by its words: the change
+    lines above it and the lines superseded up to its day stay out, whatever they say.
+    """
 
     def test_what_a_page_said_before_an_exclusion_is_not_shown(self) -> None:
         self.soak(*self.VALUES, excluded="2042-06-01")
@@ -539,6 +543,115 @@ class ExclusionTests(HistoryTestCase):
         self.assertEqual(search.query(self.root, "plinket shelf")["results"], [])
         self.assertEqual({path for path, _section in _sections(search.query(self.root, "plinket", include_history=True))},
                          {SOAK})
+
+
+class TimelineExclusionTests(ExclusionTestCase):
+    """A timeline is the course of things, and what a page said before an exclusion is no part of it either.
+
+    It leaves out the same lines as a search that asks no history: the change lines above the ``not kept: …``
+    line and the lines superseded up to its day, on the page and in what a trim moved off it.
+    """
+
+    LATER = (*ExclusionTestCase.VALUES, ("2042-06-10", "4 hours"))
+
+    def of_subject(self) -> str:
+        return "\n".join(section["text"] for path, section in _sections(timeline.subject(self.root, "kiln-two"))
+                         if path == SOAK)
+
+    def at(self, phrase: str) -> str:
+        return "\n".join(section["text"] for path, section in _sections(timeline.query(self.root, phrase)) if path == SOAK)
+
+    def test_a_subject_s_timeline_leaves_out_what_a_page_said_before_an_exclusion(self) -> None:
+        self.soak(*self.LATER, excluded=None)
+        whole = self.of_subject()
+        for line in ("set the soak time to 1 hour.", 'was "Soak time: 1 hour.", now "Soak time: 2 hours."',
+                     "- [superseded 2042-06-10] 2042-05-20 ", 'was "Soak time: 3 hours.", now "Soak time: 4 hours."'):
+            self.assertIn(line, whole)
+        self.soak(*self.LATER, excluded="2042-06-01", after=1)
+        shown = self.of_subject()
+        # What holds now and what changed after the exclusion are the course of things.
+        for line in ("- Soak time: 4 hours.", "- 2042-06-10 America/Halifax — Juno set the soak time to 4 hours.",
+                     "- [superseded 2042-06-10] 2042-05-20 ", 'was "Soak time: 3 hours.", now "Soak time: 4 hours."'):
+            self.assertIn(line, shown)
+        for gone in ("1 hour", "2 hours", "not kept"):
+            self.assertNotIn(gone, shown)
+
+    def test_a_timeline_of_a_time_leaves_it_out_too(self) -> None:
+        self.soak(*self.LATER, excluded=None)
+        self.assertIn("set the soak time to 2 hours.", self.at("2042-05-13"))
+        self.soak(*self.LATER, excluded="2042-06-01", after=1)
+        # The lines of that day are from before the exclusion: the page has nothing left to say of the day.
+        self.assertEqual(self.at("2042-05-13"), "")
+        self.assertIn("set the soak time to 4 hours.", self.at("2042-06-10"))
+        months = self.at("2042-05-01 to 2042-06-30")
+        self.assertIn("- [superseded 2042-06-10] 2042-05-20 ", months)
+        self.assertIn('was "Soak time: 3 hours.", now "Soak time: 4 hours."', months)
+        for gone in ("1 hour", "2 hours", "not kept"):
+            self.assertNotIn(gone, months)
+
+    def test_a_line_that_is_not_shown_does_not_date_its_page(self) -> None:
+        vent = SOAK.replace("soak", "vent")
+        (self.root / vent).write_text(_soak_leaf(("2042-05-10", "10 minutes"), ("2042-05-25", "20 minutes"))
+                                      .replace("soak", "vent").replace("Soak", "Vent"), encoding="utf-8")
+
+        def order() -> tuple[list[str], list[str]]:
+            """The two leaves in the subject's timeline and in the timeline of the two months, first and all."""
+            return tuple([page["path"] for page in found["results"] if page["path"] in (SOAK, vent)]
+                         for found in (timeline.subject(self.root, "kiln-two"),
+                                       timeline.query(self.root, "2042-05-01..2042-06-30")))
+
+        self.soak(*self.LATER, excluded=None)
+        self.assertEqual(order(), ([SOAK, vent], [SOAK, vent]))
+        # With the exclusion the first line the soak leaf shows is of 2042-05-20, after the vent leaf's first:
+        # the same order as when the earlier lines are taken off the page.
+        self.soak(*self.LATER, excluded="2042-06-01", after=1)
+        self.assertEqual(order(), ([vent, SOAK], [vent, SOAK]))
+        self.soak(*self.LATER[2:], excluded=None)
+        self.assertEqual(order(), ([vent, SOAK], [vent, SOAK]))
+
+    def test_a_line_superseded_on_the_day_of_the_exclusion_is_left_out_of_a_timeline(self) -> None:
+        self.soak(*self.VALUES, excluded="2042-05-20", after=1)
+        shown = self.of_subject()
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', shown)
+        self.assertNotIn("[superseded", shown)
+        self.assertNotIn("1 hour", shown)
+
+    def test_a_superseded_leaf_whose_record_names_an_exclusion_is_in_no_timeline(self) -> None:
+        (self.root / OLD).write_text(OLD_LEAF, encoding="utf-8")
+        search.build(self.root)
+        self.assertIn(OLD, {path for path, _section in _sections(timeline.subject(self.root, "kiln-two"))})
+        (self.root / OLD).write_text(OLD_LEAF + "\n## Update record\n\n" + NOT_KEPT.format(day="2042-02-02"),
+                                     encoding="utf-8")
+        search.build(self.root)
+        self.assertNotIn(OLD, {path for path, _section in _sections(timeline.subject(self.root, "kiln-two"))})
+
+    def test_a_change_a_trim_moved_off_the_page_stays_out_when_it_is_from_before_the_exclusion(self) -> None:
+        config = load_config(self.root)
+        small = replace(config, limits=replace(config.limits, record_keep_bytes=200))
+
+        def trimmed(excluded: str | None) -> tuple[list[str], str]:
+            """The changes the trim moved off the page, by their day, and the subject's timeline after it."""
+            self.soak(*self.LATER, excluded=excluded, after=1)
+            done = record.trim_page(self.root, SOAK, config=small)
+            search.build(self.root)
+            return [line[2:12] for line in done.plan.moved], self.of_subject()
+
+        moved, shown = trimmed(None)
+        self.assertEqual(moved, ["2042-05-13", "2042-05-20"])
+        # A subject's history stays whole after a trim: the timeline reads the changes back.
+        self.assertIn('was "Soak time: 1 hour.", now "Soak time: 2 hours."', shown)
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', shown)
+        # The exclusion line is the owner's word and stays on the page; the changes from before it moved off.
+        moved, shown = trimmed("2042-06-01")
+        self.assertEqual(moved, ["2042-05-13", "2042-05-20"])
+        self.assertIn('was "Soak time: 3 hours.", now "Soak time: 4 hours."', shown)
+        for gone in ("1 hour", "2 hours"):
+            self.assertNotIn(gone, shown)
+        # A trimmed line has lost its place, so its day decides: a change of a later day is still told.
+        moved, shown = trimmed("2042-05-14")
+        self.assertEqual(moved, ["2042-05-13", "2042-05-20"])
+        self.assertIn('was "Soak time: 2 hours.", now "Soak time: 3 hours."', shown)
+        self.assertNotIn("1 hour", shown)
 
 
 class RetractTests(HistoryTestCase):
