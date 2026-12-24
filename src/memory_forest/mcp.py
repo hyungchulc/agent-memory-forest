@@ -140,9 +140,11 @@ _TOOLS: tuple[dict[str, Any], ...] = (
         "description": (
             "Use when the owner names a person, place or thing, when a question reaches into the past, "
             "or before asking the owner something the forest may already hold. "
-            "Registry names and aliases match before words. The answer is what the forest holds now: "
-            "what is superseded or retracted is left out. Set include_history only to audit or to look up "
-            "what used to be said; each section then says its status (active, superseded or retracted)."
+            "Registry names and aliases match before words. The answer is what the forest holds now. "
+            "A section with status superseded is what its page said before, shown after the current ones: "
+            "never give it as the current answer, and say that it changed when that matters. "
+            "Set include_history only to audit or to see all of it, what was retracted too; each section "
+            "then says its status (active, superseded or retracted)."
         ),
         "inputSchema": {
             "additionalProperties": False,

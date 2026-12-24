@@ -456,7 +456,7 @@ _NAMED = arg("--named", action="append", default=None, help="an agent this task 
 _SOURCE = arg("--source", default=None, help="one source of the turns: group:<id>, door:<name> or adapter:<name>")
 _LIMIT = arg("--limit", type=int, default=10, help="how many pages to return")
 _HISTORY = arg("--include-history", action="store_true",
-               help="also return what is superseded or retracted, each section marked with its status")
+               help="return all matching history, what was retracted too, each section marked with its status")
 # The help of every command an agent runs names the table of refusals and their next moves.
 _REFUSALS = (
     "A refusal names its next move in next: fix, retry, run or report. docs/refusals.md lists every code, "
@@ -493,7 +493,8 @@ COMMANDS: list[ForestCommand] = [
         ("search",),
         cmd_search,
         "Find pages: registry names and aliases first, then words, then vectors when a provider is registered. "
-        "What is superseded or retracted is left out unless --include-history asks for it.",
+        "What a page used to say follows what it says now, marked superseded; what was retracted is left out "
+        "unless --include-history asks for it.",
         (arg("words", help="the words to look for"), _READER, _GROUP, _CALLER, _NAMED, _SOURCE, _LIMIT, _HISTORY),
         epilog=_REFUSALS,
     ),

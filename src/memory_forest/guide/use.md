@@ -14,9 +14,11 @@ your own tree, or the whole forest if you are the owner's main agent.
 ## Which tool for which question
 
 - A name or a subject: `memory_search` with the name. It tries names and aliases first, then words. It
-  answers with what the forest states now. What was superseded or retracted comes only with
-  `include_history`, each part marked `active`, `superseded` or `retracted`: ask for it when the question
-  is what used to be so, and never give a superseded or retracted part as the current answer.
+  answers with what the forest states now. A part marked `superseded` is what a page stated before, shown
+  after the page's current sections: answer from the current ones, never give a superseded part as the
+  current answer, and say that it changed when that matters to the question. `include_history` brings
+  everything a page used to state, what was retracted too, each part marked `active`, `superseded` or
+  `retracted`: ask for it when the question is about the past itself and the answer says there is more.
 - A page or a section a result showed: `memory_read` with its path and lines. After a leaf come the rules of
   its subject, marked `rules`: how the owner wants that work done, complete and current. Follow them when you
   work on the subject; where the leaf says otherwise, they are the ones that hold.

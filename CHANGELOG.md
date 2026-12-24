@@ -2,14 +2,32 @@
 
 All notable changes to Agent Memory Forest (Memory Forest before version 1) are documented in this file. The project follows [Semantic Versioning](https://semver.org/) once a version is released.
 
-## Unreleased
+## 1.0.0b6 - 2026-12-24
 
-- Rule lists are now returned for narrowed reads of current single-leaf subjects and for leaves of
-  promoted non-agent subject trees. Leaf-to-branch promotion carries the explicit current rule list
-  onto the board while keeping the leaf evidence. Retracted or superseded leaf rules are not carried
-  forward as current. A narrow read of an inactive leaf does not append its own historical rule list.
-  The rule-source lint recognizes registered subject trees; it still checks citations, not the meaning
-  of the lines. A copied list that cites only the daily record may need its leaf-source citation added.
+- A search shows what changed. An answer still rests on what the forest states now, and after a page's
+  current sections come up to three of its superseded parts that bear on the question, each marked
+  `superseded` with where the current statement stands. Since 1.0.0b2 they were left out unless history was
+  asked for, so an agent asked about something that had changed twice saw the last value and not that it had
+  changed. This holds for `forest search` and `memory_search` alike:
+  - The pages that match now, and their order, are the same as before. A page that matches only by what it
+    used to state, a superseded leaf among them, comes after them, inside the limit.
+  - The parts that share the most words with the question come first; among equals the record lines, which
+    say what was, what is and why, before the `[superseded …]` Timeline lines, and the newest change first.
+  - What was retracted is still left out, and so is a change line that quotes it. `history` counts what was
+    not shown.
+  - `--include-history` and `include_history` answer as before.
+  - In the JSON answer a superseded part is a section with a `status` and a `pointer`. A current section
+    still has neither. A program that takes the text of every section as current should skip those with a
+    `status`.
+- The rule list comes along in the cases 1.0.0b5 missed (contract, section 5). A read of a part of a leaf that
+  is its whole subject also shows the leaf's own `## Rules`. The leaves of a subject that was promoted to a
+  tree of its own show the list on that tree's page: the registry says whose tree it is, where 1.0.0b5 looked
+  for an `entity:` line that only an agent's tree page has. A leaf that becomes a branch hands its current
+  rule list to the new board and keeps its own lines as evidence. The rules of a retracted or superseded leaf
+  are not shown or handed on as current. The upkeep code `rule_not_listed` knows such trees too. It still
+  checks citations, not the meaning of the lines: a list handed on whose lines cite only the daily record may
+  need the leaf added as a source.
+- The index is the same: this needs no rebuild.
 
 ## 1.0.0b5 - 2026-12-24
 

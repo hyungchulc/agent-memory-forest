@@ -391,7 +391,7 @@ def _retract_leaf(plan: Plan, target: str, why: str, expected: Sequence[str]) ->
     if status == search.SUPERSEDED:
         raise MemoryForestError(
             "arguments_invalid",
-            "The leaf is superseded: a search already leaves it out, and its successor holds what is current.",
+            "The leaf is superseded: its successor holds what is current. Take a statement of it back with --lines.",
             details={"path": target},
         )
     if expected:

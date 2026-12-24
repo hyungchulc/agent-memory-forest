@@ -125,7 +125,9 @@ page's last section:
 - 2042-05-14 — glaze firing limit: was "Glaze loads: cone 6 (1,222 °C).", now "Glaze loads: cone 5 (1,196 °C) until the new elements have run ten firings.". Why: Juno decided it after the 2042-05-13 load came out slightly over-fired. Source: `05 daily/2042-05-14.md`.
 ```
 
-The old Timeline line stays too, marked `[superseded 2042-05-14]`.
+The old Timeline line stays too, marked `[superseded 2042-05-14]`. A search answers with cone 5, and under
+it shows this record line, marked `superseded`: the answer rests on what holds now, and what it was before
+is there to tell.
 
 Records grow. A leaf's size cap (8 KB by default) counts its content only, not its record, so history never
 forces a split. When the record makes the page too long, `forest record trim` keeps the newest lines and

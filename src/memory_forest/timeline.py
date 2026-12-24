@@ -170,7 +170,7 @@ def subject(
             int(row[0]): row[1]
             for row in connection.execute("SELECT unit_id, MIN(start_utc) FROM times GROUP BY unit_id")
         }
-        pages: dict[str, dict[str, Any]] = {}
+        pages: search._Pages = {}
         page_stamp: dict[str, str] = {}
         for row in connection.execute("SELECT * FROM units"):
             unit = search._row_dict(row)
@@ -292,7 +292,7 @@ def _collect(
     def read(connection: sqlite3.Connection | None) -> dict[str, Any]:
         if connection is None:
             raise search.no_index_yet(root)
-        pages: dict[str, dict[str, Any]] = {}
+        pages: search._Pages = {}
         stamps: dict[str, str] = {}
         rows = connection.execute(
             "SELECT units.*, times.start_utc, times.end_utc, times.zone AS time_zone "

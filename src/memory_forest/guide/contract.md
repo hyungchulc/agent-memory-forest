@@ -820,19 +820,26 @@ A leaf's `kind:` names what its material is. It is one of this fixed list:
   `## Update record`, as a change line that quotes that statement and what replaced it.
 - A superseded Timeline line keeps its text, with the prefix `[superseded YYYY-MM-DD]`.
 - Every `## Update record` runs oldest first: a new line goes at the end.
-- A search answers with what the forest states now. Three things are history and are left out of an
-  answer unless the question asks for history (`forest search --include-history`, `include_history` of
-  `memory_search`):
+- An answer rests on what the forest states now, and what it stated before is there too, marked. Three
+  things are history:
   1. a leaf with `status: superseded` or `status: retracted`, whole;
   2. a `[superseded YYYY-MM-DD]` Timeline line, with the lines under it;
   3. a line of an `## Update record` that quotes what a statement was (`was "…", now "…"`) or what was
      taken out (`removed "…"`, `not kept: …`).
 
-  With history asked for, every part of an answer says which it is: `active`, `superseded` (with where
-  the current statement stands: the successor of a leaf, the record of a line, the page of a record
-  line) or `retracted`. A timeline is the course of things: it keeps what was superseded, with its mark,
-  and leaves out what was retracted. A read prints a page as it is written. A raw lane and a daily page
-  keep their bytes and are not history: a turn that said the old value is still a turn that was said.
+  A search finds its pages, and orders them, by what they state now. After a page's current sections it
+  shows a few of the page's superseded parts that bear on the question, each marked `superseded` with
+  where the current statement stands: the successor of a leaf, the record of a line, the page of a record
+  line. It counts what it leaves out of a section's history. A page that matches only by what it used to
+  state comes after every page that matches now. An agent never gives a superseded part as the current
+  answer; it says that the fact changed when that matters.
+
+  What was retracted is not shown, nor a change line that quotes it, unless the search asks for history
+  (`forest search --include-history`, `include_history` of `memory_search`). Then every matching part of
+  the history is returned, and every part of the answer says which it is: `active`, `superseded` or
+  `retracted`. A timeline is the course of things: it keeps what was superseded, with its mark, and leaves
+  out what was retracted. A read prints a page as it is written. A raw lane and a daily page keep their
+  bytes and are not history: a turn that said the old value is still a turn that was said.
 
 ### Retraction
 
@@ -1290,8 +1297,8 @@ named below is in the package; `docs/tools.md` gives each one's flags and answer
   a description taken from the page. A forest that `forest check` calls clean has no lint hit of the codes
   the two share. **`forest lint`** checks the rules (section 8).
 - **`forest timeline`**, **`forest search`**, **`forest read`** and **`forest mcp`** find things (design,
-  sections 9 and 10). A search leaves history out unless it is asked for (section 4, Changes). A read of a
-  leaf also shows its subject's rule list (section 5).
+  sections 9 and 10). A search answers with what the forest states now, then what was superseded, marked
+  (section 4, Changes). A read of a leaf also shows its subject's rule list (section 5).
 - **`forest retract PATH [--lines A-B --expect '…'] --reason '…'`** takes back what a page states, at the
   owner's word (section 4, Retraction): lines of a page of the forest layers, or a leaf whole. It runs as
   one checked plan under the writer lock and writes the move log. It holds the index lock around the
@@ -1399,3 +1406,8 @@ words and the date.
   opened and left what was only shown to them in the daily record, and section 1 left a lane's retention
   outside the contract, so what a filing run passed over was gone once its lane was thinned. All of it is
   now filed, what was only shown as shown, and a lane's file goes only after the leaves state what it said.
+- **1.0.0 (unreleased), what a page stated before is in the answer.** Section 4 left every old value out of
+  an answer unless history was asked for, so that old and new did not come back with nothing to tell them
+  apart. An agent asked about something that had changed twice then saw the last value and not that it had
+  changed. The parts have carried a status since history and retraction came in, so an answer now shows what
+  was superseded, marked, after what is current. What was retracted is still left out.
