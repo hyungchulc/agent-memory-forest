@@ -428,6 +428,18 @@ class ExclusionTestCase(HistoryTestCase):
     def told(self, sections: list[dict]) -> list[str]:
         return [section["text"].split(" — ")[0] for section in sections if section.get("status") == "superseded"]
 
+    def under_three_hours(self) -> None:
+        """Lines under the Timeline line of the 3 hours: a trial that was superseded earlier than that line was,
+        with a line of its own, and a note."""
+        page, line = self.root / SOAK, "Juno set the soak time to 3 hours.\n"
+        text = page.read_text(encoding="utf-8")
+        self.assertEqual(text.count(line), 1)
+        page.write_text(text.replace(line, line + (
+            "  - [superseded 2042-05-25] 2042-05-22 America/Halifax — Juno tried 90 minutes on the test tiles.\n"
+            "    - The glaze crazed.\n"
+            "  - Juno wrote the 3 hours on the kiln door.\n")), encoding="utf-8")
+        search.build(self.root)
+
 
 class ExclusionTests(ExclusionTestCase):
     """What a page said before something was taken out of it at the owner's word is not told unasked.
@@ -473,6 +485,25 @@ class ExclusionTests(ExclusionTestCase):
         self.assertIn('was "Soak time: 3 hours.", now "Soak time: 4 hours."', shown)
         self.assertNotIn("1 hour", shown)
         self.assertNotIn("2 hours", shown)
+
+    def test_a_line_from_before_the_exclusion_is_left_out_under_a_line_superseded_after_it(self) -> None:
+        # A superseded line and the lines under it are one part, of the day of its first line. The 3 hours were
+        # superseded after the exclusion, so that part is shown. The trial under it was superseded before.
+        later = (*self.VALUES, ("2042-06-10", "4 hours"))
+        self.soak(*later, excluded=None)
+        self.under_three_hours()
+        self.assertIn("The glaze crazed.", "\n".join(section["text"] for section in self.asked("crazed")))
+        self.soak(*later, excluded="2042-06-01", after=1)
+        self.under_three_hours()
+        self.assertEqual(self.asked("crazed"), [])
+        shown = "\n".join(section["text"] for section in self.asked())
+        self.assertIn("- [superseded 2042-06-10] 2042-05-20 America/Halifax — Juno set the soak time to 3 hours.\n"
+                      "  - Juno wrote the 3 hours on the kiln door.", shown)
+        for gone in ("90 minutes", "crazed", "1 hour", "2 hours"):
+            self.assertNotIn(gone, shown)
+        asked_for = "\n".join(section["text"] for section in self.asked("crazed", include_history=True))
+        self.assertIn("  - [superseded 2042-05-25] 2042-05-22 America/Halifax — Juno tried 90 minutes on the test "
+                      "tiles.\n    - The glaze crazed.", asked_for)
 
     def test_a_line_superseded_on_the_day_of_the_exclusion_is_left_out(self) -> None:
         # A day has no hour. The record tells that a change line stands below the exclusion; the Timeline
@@ -642,6 +673,22 @@ class TimelineExclusionTests(ExclusionTestCase):
         # A subject's timeline dates the leaf by the instant, which it shows, not by the month.
         in_order = [page["path"] for page in timeline.subject(self.root, "kiln-two")["results"] if page["path"] in (SOAK, vent)]
         self.assertEqual(in_order, [SOAK, vent])
+
+    def test_a_timeline_leaves_out_a_line_from_before_the_exclusion_under_a_line_superseded_after_it(self) -> None:
+        self.soak(*self.LATER, excluded=None)
+        self.under_three_hours()
+        self.assertIn("Juno tried 90 minutes on the test tiles.", self.at("2042-05-22"))
+        self.soak(*self.LATER, excluded="2042-06-01", after=1)
+        self.under_three_hours()
+        # The trial is the page's one line of that day, and it is from before the exclusion.
+        self.assertEqual(self.at("2042-05-22"), "")
+        three = "- [superseded 2042-06-10] 2042-05-20 America/Halifax — Juno set the soak time to 3 hours.\n"
+        # The line above it stays in the course of things, with what else stands under it.
+        self.assertIn(three + "  - Juno wrote the 3 hours on the kiln door.", self.of_subject())
+        self.assertIn(three, self.at("2042-05-01 to 2042-06-30"))
+        for shown in (self.of_subject(), self.at("2042-05-01 to 2042-06-30")):
+            for gone in ("90 minutes", "crazed", "1 hour", "2 hours"):
+                self.assertNotIn(gone, shown)
 
     def test_an_entry_of_a_collection_page_is_not_dated_by_a_line_that_is_left_out(self) -> None:
         # The index dates an entry by the lines of its page's Timeline that open with its name. The old visit is

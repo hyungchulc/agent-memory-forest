@@ -12,8 +12,9 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
     in its record and every `[superseded …]` line of that page from up to its day, and a superseded leaf
     whose record holds such a line stays out whole. Such a line neither finds its page nor ranks it. A
     section in the answer counts them in `history` with the other lines it left out, and
-    `--include-history` and `include_history` return them as before. No line is compared by its words:
-    the `not kept: …` line does not say what it was.
+    `--include-history` and `include_history` return them as before. Where such a line stands under a line
+    that was superseded after the exclusion, the line above it is shown without it and without the lines
+    under it. No line is compared by its words: the `not kept: …` line does not say what it was.
   - "Do not record" now says that those lines are taken out with the statement, and the new upkeep code
     `history_before_exclusion` names each one by its line, never by its text. A run may not add such a hit:
     the run that writes the `not kept: …` line takes the earlier history out too. The archive copy made
