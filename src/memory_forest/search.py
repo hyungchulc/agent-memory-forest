@@ -3023,28 +3023,47 @@ def _history_of(unit: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     return "\n".join(kept), parts
 
 
-def _in_time_order(unit: dict[str, Any]) -> dict[str, Any] | None:
-    """A unit as a timeline shows it: one part, as written, without what was retracted.
+def _in_time_order(connection: sqlite3.Connection, unit: dict[str, Any]) -> dict[str, Any] | None:
+    """A unit as a timeline shows it: one part, as written, without what the owner took back.
 
     A timeline is the course of things, so a superseded line stays, with its mark. What the owner took
     back is no part of that course: a retracted page gives None, and a removal or exclusion line of a
-    record is left out of the text.
+    record is left out of the text. So is what the page said before an exclusion (``_before``, and under a
+    line that stays ``_under_before``), as in a search: a ``not kept: …`` line does not say which earlier
+    line restates what was taken out. A superseded leaf whose record names an exclusion gives None.
+
+    ``unit`` is the unit as the index holds it: the lines of its history are told by their numbers. The
+    numbers of the lines left out for an exclusion are given in ``before``, so that a timeline does not
+    date the page by them either.
     """
     if unit["kind"] in _PAGE_KINDS and unit["status"] == RETRACTED:
         return None
-    text = unit["text"]
+    text, first = unit["text"], unit["line_start"]
     _current, old = _history_of(unit)
-    taken = {number for item in old if item["status"] == RETRACTED
-             for number in range(item["line_start"], item["line_end"] + 1)}
+    excluded = _exclusion(connection, unit) if any(item["status"] == SUPERSEDED for item in old) else None
+    if excluded is not None and unit["kind"] in _PAGE_KINDS and unit["status"] == SUPERSEDED:
+        return None
+    before: set[int] = set()
+    taken: set[int] = set()
+    for item in old:
+        numbers = range(item["line_start"], item["line_end"] + 1)
+        if item["status"] == RETRACTED:
+            taken.update(numbers)
+        elif excluded is not None and _before(item, excluded):
+            before.update(numbers)
+        elif excluded is not None:
+            before.update(_under_before(item, excluded))
+    taken |= before
+    lines = text.split("\n")
     if taken:
-        first = unit["line_start"]
-        text = "\n".join(line for offset, line in enumerate(text.split("\n")) if first + offset not in taken)
+        text = "\n".join(line for offset, line in enumerate(lines) if first + offset not in taken)
+    part = {"line_end": unit["line_end"], "line_start": first, "pointer": "", "status": ACTIVE, "text": text}
     if unit["kind"] in _PAGE_KINDS and unit["status"] == SUPERSEDED:
         # A superseded leaf stays in the course of things, with its mark and its successor.
-        return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": unit["pointer"],
-                "status": SUPERSEDED, "text": text}
-    return {"line_end": unit["line_end"], "line_start": unit["line_start"], "pointer": "", "status": ACTIVE,
-            "text": text}
+        part.update(pointer=unit["pointer"], status=SUPERSEDED)
+    if before:
+        part["before"] = sorted(before)
+    return part
 
 
 def _current_text(unit: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]]]:
@@ -3056,16 +3075,21 @@ def _current_text(unit: dict[str, Any]) -> tuple[str | None, list[dict[str, Any]
     return None, old
 
 
-def _exclusion(connection: sqlite3.Connection, unit: dict[str, Any]) -> Exclusion | None:
-    """The exclusion the record of ``unit``'s page names last (``exclusion_of``), or None."""
-    if unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold():
-        return exclusion_of(enumerate(unit["text"].split("\n"), unit["line_start"]))
+def _exclusion_of_page(connection: sqlite3.Connection, path: str) -> Exclusion | None:
+    """The exclusion the record of the page at ``path`` names last (``exclusion_of``), or None."""
     row = connection.execute(
         "SELECT line_start, text FROM units WHERE path = ? AND kind = 'section' AND trim(heading) = ? COLLATE NOCASE "
         "ORDER BY line_start, id LIMIT 1",
-        (unit["path"], RECORD_SECTION),
+        (path, RECORD_SECTION),
     ).fetchone()
     return None if row is None else exclusion_of(enumerate(str(row["text"]).split("\n"), int(row["line_start"])))
+
+
+def _exclusion(connection: sqlite3.Connection, unit: dict[str, Any]) -> Exclusion | None:
+    """The exclusion of ``unit``'s page (``_exclusion_of_page``), read from the unit when it is the record."""
+    if unit["kind"] == "section" and unit["heading"].strip().casefold() == RECORD_SECTION.casefold():
+        return exclusion_of(enumerate(unit["text"].split("\n"), unit["line_start"]))
+    return _exclusion_of_page(connection, unit["path"])
 
 
 def _before(part: dict[str, Any], excluded: Exclusion) -> bool:
@@ -3074,6 +3098,36 @@ def _before(part: dict[str, Any], excluded: Exclusion) -> bool:
     change line that stands above it, and what was superseded up to its day."""
     day, line = part["changed"]
     return excluded.covers_record_line(line) if part["quotes"] else excluded.may_cover_day(day)
+
+
+def _under_before(part: dict[str, Any], excluded: Exclusion) -> list[int]:
+    """The numbers of the lines of a part that are from before the exclusion though the part is not.
+
+    A ``[superseded …]`` line and the lines indented under it are one part, of the day of its first line
+    (``_history_of``). A line under it may carry the prefix too, with an earlier day: one of up to the
+    exclusion's day is from before it as much as if it stood alone, and so are the lines under that line.
+    """
+    if part["status"] != SUPERSEDED or part["quotes"] or not part["changed"][0]:
+        return []
+    found: list[int] = []
+    under: int | None = None
+    blank: list[int] = []  # blank lines after such a line: its own when a line under it follows
+    for offset, line in enumerate(part["text"].split("\n")[1:], 1):
+        number = part["line_start"] + offset
+        indent = len(line) - len(line.lstrip(" \t"))
+        if under is not None and not line.strip():
+            blank.append(number)
+            continue
+        if under is not None and indent > under:
+            found.extend([*blank, number])
+            blank = []
+            continue
+        blank, under = [], None
+        mark = SUPERSEDED_LINE_RE.match(line)
+        if mark is not None and excluded.may_cover_day(mark[1]):
+            found.append(number)
+            under = indent
+    return found
 
 
 def _parts(connection: sqlite3.Connection, unit: dict[str, Any], history: bool) -> list[dict[str, Any]]:
@@ -3085,7 +3139,8 @@ def _parts(connection: sqlite3.Connection, unit: dict[str, Any], history: bool) 
     part.
 
     A part from before the exclusion of its page (``_before``) is no candidate: it neither finds its page nor
-    ranks it, so the pages of an answer and their order are those of the same forest without such parts.
+    ranks it, so the pages of an answer and their order are those of the same forest without such parts. A
+    part that is shown loses the lines under its first line that are from before it (``_under_before``).
     """
     current, old = _current_text(unit)
     found: list[dict[str, Any]] = []
@@ -3098,6 +3153,11 @@ def _parts(connection: sqlite3.Connection, unit: dict[str, Any], history: bool) 
     excluded = _exclusion(connection, unit) if shown else None
     if excluded is not None:
         shown = [part for part in shown if not _before(part, excluded)]
+        for part in shown:
+            gone = set(_under_before(part, excluded))
+            if gone:  # the part stays the one its unit's history names (``old``): only its text loses the lines
+                part["text"] = "\n".join(line for offset, line in enumerate(part["text"].split("\n"))
+                                         if part["line_start"] + offset not in gone)
     return found + shown
 
 

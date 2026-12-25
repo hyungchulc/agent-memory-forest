@@ -12,16 +12,23 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
     in its record and every `[superseded …]` line of that page from up to its day, and a superseded leaf
     whose record holds such a line stays out whole. Such a line neither finds its page nor ranks it. A
     section in the answer counts them in `history` with the other lines it left out, and
-    `--include-history` and `include_history` return them as before. No line is compared by its words:
-    the `not kept: …` line does not say what it was.
+    `--include-history` and `include_history` return them as before. Where such a line stands under a line
+    that was superseded after the exclusion, the line above it is shown without it and without the lines
+    under it. No line is compared by its words: the `not kept: …` line does not say what it was.
   - "Do not record" now says that those lines are taken out with the statement, and the new upkeep code
     `history_before_exclusion` names each one by its line, never by its text. A run may not add such a hit:
     the run that writes the `not kept: …` line takes the earlier history out too. The archive copy made
     before the exclusion keeps them. A line superseded on the day of the exclusion is named only when no
     change of that day follows the `not kept: …` line in the record; a search leaves it out either way.
-  - `forest timeline` and `forest read` are as before: they show a page as it is written. Leaving a line
-    out of an answer erases nothing, and no tool removes these lines: a run takes them out after the
-    archive copy, and the lint says which.
+  - `forest timeline query`, `forest timeline subject` and `memory_timeline` leave the same lines out,
+    from the moment the `not kept: …` line stands: a day's timeline no longer tells what the page said
+    that day before the exclusion, and a superseded leaf whose record holds such a line is in no timeline.
+    A line that is left out dates neither its page nor the entry of a collection page that it names.
+    Of the changes a record trim moved off the page, `forest timeline subject` reads back only those of a
+    later day than the exclusion: a trimmed line has lost its place in the record, so its date decides.
+  - `forest read` is as before: it shows a page as it is written. Leaving a line out of an answer erases
+    nothing, and no tool removes these lines: a run takes them out after the archive copy, and the lint
+    says which.
 
 ## 1.0.0b6 - 2026-12-24
 

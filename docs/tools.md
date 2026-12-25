@@ -750,9 +750,9 @@ part of the history, what was retracted included, ranked by its own words, and e
 then carries a `status` (`active`, `superseded` or `retracted`). A section with a current part and a history
 part is returned as two parts, each with its own lines. A raw-lane turn and a daily page are never history.
 `forest read` and the timelines do not take the flag: a read prints a page as written, and a timeline keeps
-what was superseded, marked, and leaves out what was retracted. Neither leaves out what a page said before
-an exclusion: a default search does, and the lines are on the page until a run takes them out
-(`history_before_exclusion`).
+what was superseded, marked, and leaves out what was retracted. A timeline also leaves out what a page said
+before an exclusion, as a default search does. A read does not: the lines are on the page until a run takes
+them out (`history_before_exclusion`).
 
 Results are one per page. Each matching section is printed as written, with why it matched and the lines
 to read. `--as` is the reader. Omit it and the reader is not an agent: shared trees only, and no raw
@@ -809,6 +809,12 @@ including a lane written since the last manual build.
 
 `forest timeline subject <id>` lists the indexed sections of that subject, in time order, inside the
 same scope.
+
+Both leave out what was retracted and what a page said before a `not kept: …` line of its record: the
+change lines above that line, the `[superseded …]` lines from up to its day, and a superseded leaf with
+such a line whole (contract, section 4, "Do not record"). A line that is left out dates neither its page nor
+the entry of a collection page that it names. `forest timeline subject` also reads back the changes a record
+trim moved off a page, without those of the day of the exclusion or an earlier one.
 
 ```sh
 forest timeline query "yesterday evening" --as front-desk

@@ -759,7 +759,10 @@ application, a stay, a trip.
   the merged page as a line of where its lines came from, and a trim there appends to the file the first
   such pointer names. `forest timeline subject <id>` reads the changes in a page's history file (and in
   the whole-page copies of forests trimmed before history files) as well as those on the page, so a
-  subject's history stays whole after a trim.
+  subject's history stays whole after a trim. A change from before an exclusion is not read back ("Do not
+  record", below): a trimmed line has lost its place in the record, so its date decides, against the
+  `not kept: …` line that stands in the page's record. One that a trim moved off the page, as a run's note
+  without the owner's words is, cuts nothing.
 - **Shape**, in this order:
   1. Frontmatter:
      - `entity: <id>` (required);
@@ -839,8 +842,9 @@ A leaf's `kind:` names what its material is. It is one of this fixed list:
   (`forest search --include-history`, `include_history` of `memory_search`). Then every matching part of
   the history is returned, and every part of the answer says which it is: `active`, `superseded` or
   `retracted`. A timeline is the course of things: it keeps what was superseded, with its mark, and leaves
-  out what was retracted. A read prints a page as it is written. A raw lane and a daily page keep their
-  bytes and are not history: a turn that said the old value is still a turn that was said.
+  out what was retracted and what a page said before an exclusion, as a search that asks no history does.
+  A read prints a page as it is written. A raw lane and a daily page keep their bytes and are not history:
+  a turn that said the old value is still a turn that was said.
 
 ### Retraction
 
@@ -900,10 +904,13 @@ When the owner says that something is not to be remembered:
    archive copy of step 3 keeps them all. No tool takes them out: the run does, by hand, after that copy.
    The lint names each by its line, never by its text (`history_before_exclusion`, section 8). Until they
    are out, a search does not show them unless it asks for history (Changes, above), nor any other line
-   superseded on that day, since a day has no hour; none of them finds or ranks its page. A superseded
-   leaf whose record holds such a line stays out of an answer whole. This keeps them out of an answer
-   nobody asked history for and is no erasure: a read of the page, a timeline and a search that asks for
-   history show the page as it is written.
+   superseded on that day, since a day has no hour; none of them finds or ranks its page. Such a line
+   stays out, with the lines under it, also where it stands under a line that was superseded later and is
+   shown. A timeline leaves the same lines out, and of the changes a trim moved off the page those of that
+   day or an earlier one; none of them dates its page, or the entry of a collection page that it names. A
+   superseded leaf whose record holds such a line stays out of an answer and of a timeline whole. This
+   keeps them out of an answer nobody asked history for and is no erasure: a read of the page and a search
+   that asks for history show the page as it is written.
 
 ### Account and identity numbers
 
@@ -1433,3 +1440,7 @@ words and the date.
   checked, and since an answer shows what was superseded, such a line came back unasked. A `not kept: …`
   line does not say what it was, so the rule is by place and day, not by words: what the page said before
   that line goes with it, a search leaves it out until it is gone, and the lint names it.
+- **1.0.0 (unreleased), a timeline and what a page said before an exclusion.** A timeline left out what
+  was retracted and still showed the lines above, as written, until a run took them out. From the moment
+  the `not kept: …` line stands, a timeline leaves them out as a search does, the changes a trim moved to
+  the page's history file too. A read of the page is the one view that shows the page as it is written.

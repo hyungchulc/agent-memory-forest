@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -27,9 +28,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import layout, system
+from .collections import TIMELINE, entry_name, owner_of
 from .config import Config, load_config
 from .errors import MemoryForestError
-from .model import RECORD_SECTION, RecordPointerLine, TimelineLine
+from .model import RECORD_SECTION, Exclusion, RecordPointerLine, TimelineLine
 from .safety import require_real_root
 from .scope import for_reader
 from . import registry as registry_mod
@@ -176,16 +178,19 @@ def subject(
             unit = search._row_dict(row)
             if subject_id not in unit["subjects"] or not search._visible(scope, unit["path"]):
                 continue
-            part = search._in_time_order(unit)
+            part = search._in_time_order(connection, unit)
             if part is None:
                 continue
             stamp = earliest.get(int(row["id"])) or "9999"
+            left_out = _left_out_times(connection, unit, part, _page_zone(row["page_zone"], config), config)
+            if left_out:
+                stamp = _earliest_shown(connection, int(row["id"]), left_out) or "9999"
             current = page_stamp.get(unit["path"])
             if current is None or stamp < current:
                 page_stamp[unit["path"]] = stamp
             search._add_row(pages, unit, part, f"subject: {subject_id}", tier=0, score=0, scope=scope)
         for page in pages.values():
-            _add_trimmed_changes(safe, page, subject_id)
+            _add_trimmed_changes(safe, page, subject_id, search._exclusion_of_page(connection, page["path"]))
         found = list(pages.values()) if wanted is None else search.narrow(safe, pages.values(), wanted)
         ranked = sorted(found, key=lambda item: (page_stamp.get(item["path"], "9999"), item["path"]))
         payload = search._envelope(scope, ranked[:limit], root=safe)
@@ -199,10 +204,68 @@ def subject(
     return search._checked_read(safe, read)
 
 
-def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str) -> None:
+_Time = tuple[str, str, str]  # a row of the index's times: when it starts, when it ends, its zone
+
+
+def _apart(unit: dict[str, Any], numbers: Iterable[int]) -> tuple[str, str]:
+    """The lines of ``unit`` that have the given numbers, and its text without them."""
+    first, wanted = unit["line_start"], set(numbers)
+    lines = list(enumerate(unit["text"].split("\n"), first))
+    return ("\n".join(line for number, line in lines if number in wanted),
+            "\n".join(line for number, line in lines if number not in wanted))
+
+
+def _times_of(text: str, zone: ZoneInfo | timezone, config: Config) -> Counter[_Time]:
+    """The time of each dated line of ``text``, on a page of ``zone``, as the index holds a unit's times.
+    Two lines of one time count twice; a month and the first instant of that month are two times."""
+    return Counter((search._stamp(start), search._stamp(end), name)
+                   for start, end, name in search._times_in(text, zone, config.zone))
+
+
+def _left_out_times(connection: sqlite3.Connection, unit: dict[str, Any], part: dict[str, Any],
+                    zone: ZoneInfo | timezone, config: Config) -> Counter[_Time]:
+    """The times the index holds of ``unit`` for lines a timeline leaves out for an exclusion.
+
+    They are the times of the unit's own lines (``before`` of ``part``). An entry of a collection page is dated
+    by the lines of the page's Timeline that open with its name as well, so those of them that are left out
+    count too: the entry is another unit than the line.
+    """
+    times: Counter[_Time] = Counter()
+    if "before" in part:
+        times += _times_of(_apart(unit, part["before"])[0], zone, config)
+    if unit["kind"] != "entry" or search._exclusion_of_page(connection, unit["path"]) is None:
+        return times
+    units = [search._row_dict(row) for row in connection.execute(
+        "SELECT * FROM units WHERE path = ? ORDER BY line_start, id", (unit["path"],))]
+    names = [entry_name(item["heading"]) for item in units if item["kind"] == "entry"]
+    for item in units:
+        if item["heading"].casefold() == TIMELINE.casefold():
+            shown = search._in_time_order(connection, item) or {}
+            gone, _rest = _apart(item, shown.get("before", ()))
+            named = [line for line in gone.split("\n") if owner_of(line, names) == entry_name(unit["heading"])]
+            return times + _times_of("\n".join(named), zone, config)
+    return times
+
+
+def _earliest_shown(connection: sqlite3.Connection, unit_id: int, left_out: Counter[_Time]) -> str:
+    """The earliest time of a unit without the times of the lines a timeline leaves out for an exclusion
+    (``left_out``): a line that is not shown does not date its page. Empty when no time is left."""
+    held = Counter((str(row[0]), str(row[1]), str(row[2])) for row in connection.execute(
+        "SELECT start_utc, end_utc, zone FROM times WHERE unit_id = ?", (unit_id,)))
+    return min((start for start, _end, _zone in (held - left_out).elements()), default="")
+
+
+def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str, excluded: Exclusion | None) -> None:
     """The changes a record trim moved out of a page, as one more section of its record (contract, section
     4, Record trim): a subject's history stays whole after a trim. Only a page whose record names where its
-    earlier lines are kept is read, and what the owner took back stays out, as on the page."""
+    earlier lines are kept is read, and what the owner took back stays out, as on the page.
+
+    So does a change from before the page's exclusion (``excluded``; contract, section 4, "Do not
+    record"). A trimmed line has lost its place in the record, so its date decides: a change of the day of
+    the exclusion or of an earlier day stays out. The exclusion is the one that stands in the page's record,
+    as for the page's own lines. A ``not kept: …`` line without the owner's words is a run's note: once a
+    trim has moved it off the page it cuts nothing, on the page or here.
+    """
     held = number = None
     for section in page["sections"]:
         if section["kind"] != "section" or section["heading"].strip().casefold() != RECORD_SECTION.casefold():
@@ -219,7 +282,9 @@ def _add_trimmed_changes(root: Path, page: dict[str, Any], subject_id: str) -> N
         archived = record_mod.archived_record_lines(root, page["path"])
     except (MemoryForestError, OSError, system.Absent):
         return
-    kept = [line.render() for line in archived if line.removed is None and line.not_kept is None]
+    last = excluded.day if excluded is not None else ""
+    kept = [line.render() for line in archived if line.removed is None and line.not_kept is None
+            and not (line.was is not None and line.now is not None and line.date <= last)]
     if not kept:
         return
     page["sections"].append({
@@ -294,6 +359,7 @@ def _collect(
             raise search.no_index_yet(root)
         pages: search._Pages = {}
         stamps: dict[str, str] = {}
+        left_out: dict[int, Counter[_Time]] = {}
         rows = connection.execute(
             "SELECT units.*, times.start_utc, times.end_utc, times.zone AS time_zone "
             "FROM times JOIN units ON units.id = times.unit_id"
@@ -307,11 +373,24 @@ def _collect(
             if not search._visible(scope, unit["path"]):
                 continue
             page_zone = _page_zone(row["page_zone"], config)
-            matched_lines = _matching_lines(unit["text"], when, config, page_zone)
-            if matched_lines:
-                unit = {**unit, "text": "\n".join(matched_lines)}
-            part = search._in_time_order(unit)
-            if part is None or not part["text"].strip():
+            # The whole unit first: what the owner took back is told by its lines in the page.
+            part = search._in_time_order(connection, unit)
+            if part is None:
+                continue
+            # As if the lines left out for an exclusion were gone: the time of such a line neither brings a unit
+            # in nor dates its page. A row of the index is one line's time, so one row goes for each such line,
+            # told by the whole of its time: a shown line may start at the same instant.
+            if int(row["id"]) not in left_out:
+                left_out[int(row["id"])] = _left_out_times(connection, unit, part, page_zone, config)
+            times, time = left_out[int(row["id"])], (row["start_utc"], row["end_utc"], row["time_zone"])
+            if times[time] > 0:
+                times[time] -= 1
+                continue
+            text = _apart(unit, part["before"])[1] if "before" in part else unit["text"]
+            matched = bool(_matching_lines(text, when, config, page_zone))
+            if matched:
+                part = {**part, "text": "\n".join(_matching_lines(part["text"], when, config, page_zone))}
+            if not part["text"].strip():
                 continue
             why = f"time: {row['start_utc']} falls in {phrase}"
             search._add_row(pages, unit, part, why, tier=0, score=0, scope=scope)
