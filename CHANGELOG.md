@@ -22,6 +22,7 @@ All notable changes to Agent Memory Forest (Memory Forest before version 1) are 
   - `forest timeline query`, `forest timeline subject` and `memory_timeline` leave the same lines out,
     from the moment the `not kept: …` line stands: a day's timeline no longer tells what the page said
     that day before the exclusion, and a superseded leaf whose record holds such a line is in no timeline.
+    A line that is left out dates neither its page nor the entry of a collection page that it names.
     Of the changes a record trim moved off the page, `forest timeline subject` reads back only those of a
     later day than the exclusion: a trimmed line has lost its place in the record, so its date decides.
   - `forest read` is as before: it shows a page as it is written. Leaving a line out of an answer erases

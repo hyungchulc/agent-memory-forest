@@ -28,6 +28,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import layout, system
+from .collections import TIMELINE, entry_name, owner_of
 from .config import Config, load_config
 from .errors import MemoryForestError
 from .model import RECORD_SECTION, Exclusion, RecordPointerLine, TimelineLine
@@ -181,9 +182,8 @@ def subject(
             if part is None:
                 continue
             stamp = earliest.get(int(row["id"])) or "9999"
-            if "before" in part:
-                gone, _rest = _apart(unit, part["before"])
-                left_out = _times_of(gone, _page_zone(row["page_zone"], config), config)
+            left_out = _left_out_times(connection, unit, part, _page_zone(row["page_zone"], config), config)
+            if left_out:
                 stamp = _earliest_shown(connection, int(row["id"]), left_out) or "9999"
             current = page_stamp.get(unit["path"])
             if current is None or stamp < current:
@@ -220,6 +220,31 @@ def _times_of(text: str, zone: ZoneInfo | timezone, config: Config) -> Counter[_
     Two lines of one time count twice; a month and the first instant of that month are two times."""
     return Counter((search._stamp(start), search._stamp(end), name)
                    for start, end, name in search._times_in(text, zone, config.zone))
+
+
+def _left_out_times(connection: sqlite3.Connection, unit: dict[str, Any], part: dict[str, Any],
+                    zone: ZoneInfo | timezone, config: Config) -> Counter[_Time]:
+    """The times the index holds of ``unit`` for lines a timeline leaves out for an exclusion.
+
+    They are the times of the unit's own lines (``before`` of ``part``). An entry of a collection page is dated
+    by the lines of the page's Timeline that open with its name as well, so those of them that are left out
+    count too: the entry is another unit than the line.
+    """
+    times: Counter[_Time] = Counter()
+    if "before" in part:
+        times += _times_of(_apart(unit, part["before"])[0], zone, config)
+    if unit["kind"] != "entry" or search._exclusion_of_page(connection, unit["path"]) is None:
+        return times
+    units = [search._row_dict(row) for row in connection.execute(
+        "SELECT * FROM units WHERE path = ? ORDER BY line_start, id", (unit["path"],))]
+    names = [entry_name(item["heading"]) for item in units if item["kind"] == "entry"]
+    for item in units:
+        if item["heading"].casefold() == TIMELINE.casefold():
+            shown = search._in_time_order(connection, item) or {}
+            gone, _rest = _apart(item, shown.get("before", ()))
+            named = [line for line in gone.split("\n") if owner_of(line, names) == entry_name(unit["heading"])]
+            return times + _times_of("\n".join(named), zone, config)
+    return times
 
 
 def _earliest_shown(connection: sqlite3.Connection, unit_id: int, left_out: Counter[_Time]) -> str:
@@ -352,17 +377,16 @@ def _collect(
             part = search._in_time_order(connection, unit)
             if part is None:
                 continue
-            text = unit["text"]
-            if "before" in part:
-                # As if the lines left out for an exclusion were gone: the time of such a line neither brings
-                # its unit in nor dates its page. A row of the index is one line's time, so one row goes for
-                # each such line, told by the whole of its time: a shown line may start at the same instant.
-                gone, text = _apart(unit, part["before"])
-                times = left_out.setdefault(int(row["id"]), _times_of(gone, page_zone, config))
-                time = (row["start_utc"], row["end_utc"], row["time_zone"])
-                if times[time] > 0:
-                    times[time] -= 1
-                    continue
+            # As if the lines left out for an exclusion were gone: the time of such a line neither brings a unit
+            # in nor dates its page. A row of the index is one line's time, so one row goes for each such line,
+            # told by the whole of its time: a shown line may start at the same instant.
+            if int(row["id"]) not in left_out:
+                left_out[int(row["id"])] = _left_out_times(connection, unit, part, page_zone, config)
+            times, time = left_out[int(row["id"])], (row["start_utc"], row["end_utc"], row["time_zone"])
+            if times[time] > 0:
+                times[time] -= 1
+                continue
+            text = _apart(unit, part["before"])[1] if "before" in part else unit["text"]
             matched = bool(_matching_lines(text, when, config, page_zone))
             if matched:
                 part = {**part, "text": "\n".join(_matching_lines(part["text"], when, config, page_zone))}

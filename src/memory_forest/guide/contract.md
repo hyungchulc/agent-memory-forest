@@ -906,9 +906,10 @@ When the owner says that something is not to be remembered:
    are out, a search does not show them unless it asks for history (Changes, above), nor any other line
    superseded on that day, since a day has no hour; none of them finds or ranks its page. A timeline
    leaves the same lines out, and of the changes a trim moved off the page those of that day or an
-   earlier one. A superseded leaf whose record holds such a line stays out of an answer and of a timeline
-   whole. This keeps them out of an answer nobody asked history for and is no erasure: a read of the page
-   and a search that asks for history show the page as it is written.
+   earlier one; none of them dates its page, or the entry of a collection page that it names. A superseded
+   leaf whose record holds such a line stays out of an answer and of a timeline whole. This keeps them out
+   of an answer nobody asked history for and is no erasure: a read of the page and a search that asks for
+   history show the page as it is written.
 
 ### Account and identity numbers
 

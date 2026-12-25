@@ -812,8 +812,9 @@ same scope.
 
 Both leave out what was retracted and what a page said before a `not kept: …` line of its record: the
 change lines above that line, the `[superseded …]` lines from up to its day, and a superseded leaf with
-such a line whole (contract, section 4, "Do not record"). `forest timeline subject` also reads back the
-changes a record trim moved off a page, without those of the day of the exclusion or an earlier one.
+such a line whole (contract, section 4, "Do not record"). A line that is left out dates neither its page nor
+the entry of a collection page that it names. `forest timeline subject` also reads back the changes a record
+trim moved off a page, without those of the day of the exclusion or an earlier one.
 
 ```sh
 forest timeline query "yesterday evening" --as front-desk

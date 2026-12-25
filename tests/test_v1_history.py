@@ -643,6 +643,77 @@ class TimelineExclusionTests(ExclusionTestCase):
         in_order = [page["path"] for page in timeline.subject(self.root, "kiln-two")["results"] if page["path"] in (SOAK, vent)]
         self.assertEqual(in_order, [SOAK, vent])
 
+    def test_an_entry_of_a_collection_page_is_not_dated_by_a_line_that_is_left_out(self) -> None:
+        # The index dates an entry by the lines of its page's Timeline that open with its name. The old visit is
+        # from before the exclusion, and the two orders are of one day: the first was changed, the second holds.
+        page = "04 stm/people/acquaintances/seen-once-2042-q3.md"
+        visit = "- [superseded 2042-07-20] 2042-04-10 11:20 America/Halifax — Ada Finch: came to see the plates.\n"
+        order = "2042-07-25 America/Halifax — Ada Finch: ordered plates"
+        orders = f"- [superseded 2042-07-20] {order} in blue.\n- {order} in white.\n"
+        excluded = NOT_KEPT.format(day="2042-07-20").replace("soak time", "Ada Finch")
+
+        def asked(*lines: str, record: str) -> tuple:
+            """What timelines of a day, of a span and of the collection tell of the page, and in which order."""
+            (self.root / page).write_text(f"""---
+entity: acquaintances-seen-once
+subtopic: seen-once
+kind: collection
+timezone: America/Halifax
+updated_at: 2042-07-25
+---
+
+# Acquaintances seen once (2042-q3)
+
+## Ada Finch (에이다 핀치)
+
+- entry: `ada-finch` · person
+- kind: event
+
+Makes plates for a market stall.
+
+## Bram Oake
+
+- entry: `bram-oake` · person
+- kind: event
+
+Drives the clay van.
+
+## Timeline
+
+{"".join(lines)}- 2042-07-18 09:00 America/Halifax — Bram Oake: brought the porcelain clay.
+
+## Links
+
+- up: [[03 mtm/people/acquaintances|acquaintances MTM]]
+
+## Update record
+
+{record}""", encoding="utf-8")
+            search.build(self.root)
+
+            def told(payload: dict) -> list[tuple]:
+                return [(found["path"], found["why"], [section["text"] for section in found["sections"]])
+                        for found in payload["results"]]
+            return (told(timeline.query(self.root, "2042-04-10")), told(timeline.query(self.root, "2042-07-25")),
+                    told(timeline.query(self.root, "2042-04-10..2042-07-30", limit=1)),
+                    told(timeline.query(self.root, "2042-04-10..2042-07-30")),
+                    told(timeline.subject(self.root, "acquaintances-seen-once")))
+
+        day, _later, first, _span, of_collection = asked(visit, orders, record="")
+        self.assertEqual([[text.splitlines()[0] for text in texts] for path, _why, texts in day if path == page],
+                         [["## Ada Finch (에이다 핀치)", visit.strip()]])
+        self.assertEqual((first[0][0], of_collection[0][0]), (page, page))
+        with_exclusion = asked(visit, orders, record=excluded)
+        # The answers are those of the page without the two lines: nothing on the day of the visit, the order that
+        # holds on its day, and the page no longer first by a visit nobody is told of.
+        self.assertEqual(with_exclusion, asked(f"- {order} in white.\n", record=excluded))
+        day, later, first, _span, of_collection = with_exclusion
+        self.assertNotIn(page, [path for path, _why, _texts in day])
+        self.assertEqual([[text.splitlines()[0] for text in texts] for path, _why, texts in later if path == page],
+                         [["## Ada Finch (에이다 핀치)", f"- {order} in white."]])
+        self.assertNotIn(page, (first[0][0], of_collection[0][0]))
+        self.assertNotIn("see the plates", str(with_exclusion))
+
     def test_a_line_superseded_on_the_day_of_the_exclusion_is_left_out_of_a_timeline(self) -> None:
         self.soak(*self.VALUES, excluded="2042-05-20", after=1)
         shown = self.of_subject()
